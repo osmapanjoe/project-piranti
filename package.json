@@ -1,0 +1,16 @@
+{
+  "name": "pirantireka-tkj-portal",
+  "version": "1.0.0",
+  "description": "Full-stack Portal Praktikum & Tugas TKJ MAN 8 Jombang",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "@libsql/client": "^0.18.0",
+    "cors": "^2.8.5",
+    "dotenv": "^18.0.10",
+    "express": "^4.19.2",
+    "multer": "^1.4.5-lts.1"
+  }
+}

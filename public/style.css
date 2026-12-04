@@ -1,0 +1,141 @@
+/* ==========================================================
+   PIRANTIREKA PORTAL — BORDO · GREEN · CREAM PALETTE
+   #6C151E (Bordo) | #0F3D3A (Green) | #F5DABF (Cream)
+   ========================================================== */
+
+:root {
+  --bg-primary: #FBF2E8;
+  --bg-surface: #F5DABF;
+  --bg-subtle: #FFFFFF;
+  --text-primary: #0F3D3A;
+  --text-secondary: rgba(15, 61, 58, 0.78);
+  --border-color: rgba(15, 61, 58, 0.14);
+  --accent-bordo: #6C151E;
+  --accent-cream: #F5DABF;
+  --accent-green: #0F3D3A;
+  --focus-glow: rgba(108, 21, 30, 0.2);
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-display: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: 'JetBrains Mono', monospace;
+}
+
+.dark {
+  --bg-primary: #081D1B;
+  --bg-surface: #0F3D3A;
+  --bg-subtle: #0A2724;
+  --text-primary: #F5DABF;
+  --text-secondary: rgba(245, 218, 191, 0.75);
+  --border-color: rgba(245, 218, 191, 0.12);
+  --accent-bordo: #6C151E;
+  --accent-cream: #F5DABF;
+  --accent-green: #0F3D3A;
+  --focus-glow: rgba(245, 218, 191, 0.22);
+}
+
+html {
+  scroll-behavior: smooth;
+  color-scheme: dark light;
+}
+
+body {
+  font-family: var(--font-sans);
+  background-color: var(--bg-primary);
+  color: var(--text-primary);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  margin: 0;
+  padding: 0;
+  overflow-x: hidden;
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono {
+  font-family: var(--font-mono);
+}
+
+/* Custom Scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: var(--bg-primary);
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(108, 21, 30, 0.55);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #6C151E;
+}
+
+/* Form Controls */
+input:not([type="file"]):not([type="hidden"]),
+select,
+textarea {
+  background-color: var(--bg-subtle);
+  color: var(--text-primary);
+  border: 1px solid var(--border-color);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+input:not([type="file"]):focus,
+select:focus,
+textarea:focus {
+  outline: none;
+  border-color: #6C151E;
+  box-shadow: 0 0 0 3px var(--focus-glow);
+}
+
+.dark input:not([type="file"]):focus,
+.dark select:focus,
+.dark textarea:focus {
+  border-color: #F5DABF;
+}
+
+/* Pill Navigation Active State */
+.nav-link {
+  color: var(--text-secondary);
+}
+
+.nav-link:hover {
+  color: var(--text-primary);
+}
+
+.nav-link.active {
+  background-color: #6C151E;
+  color: #F5DABF !important;
+  font-weight: 600;
+  box-shadow: 0 2px 8px rgba(108, 21, 30, 0.3);
+}
+
+/* Dropdown Hover Menu */
+.dropdown-menu {
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(6px);
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.group:hover .dropdown-menu {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+}
+
+/* Hamburger Animation */
+.hamburger-line {
+  transition: transform 0.25s ease, opacity 0.25s ease;
+}
+.menu-open .line-1 {
+  transform: translateY(7px) rotate(45deg);
+}
+.menu-open .line-2 {
+  opacity: 0;
+}
+.menu-open .line-3 {
+  transform: translateY(-7px) rotate(-45deg);
+}

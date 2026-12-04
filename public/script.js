@@ -1,0 +1,1101 @@
+const KEY_USER = 'pirantireka_session_user';
+
+let siteConfig = {
+  portalName: 'PirantiReka',
+  schoolName: 'Teknik Komputer & Jaringan — MAN 8 Jombang',
+  contactEmail: 'faizhilal86@gmail.com',
+  announcement: 'Memuat data dari server...',
+};
+let newsList = [];
+let tasks = [];
+let currentUser = JSON.parse(localStorage.getItem(KEY_USER)) || null;
+let selectedTaskId = null;
+let currentView = 'home';
+let currentEditingImage = '';
+
+// ==================== FORMAT TANGGAL DEADLINE KALENDER ====================
+function formatDeadlineDate(rawValue) {
+  if (!rawValue) return '-';
+  const parsed = new Date(rawValue);
+  if (isNaN(parsed.getTime())) return rawValue;
+
+  return (
+    parsed.toLocaleString('id-ID', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    }) + ' WIB'
+  );
+}
+
+// ==================== SINKRONISASI DATA DARI BACKEND ====================
+async function syncFromServer() {
+  try {
+    const res = await fetch('/api/bootstrap');
+    const data = await res.json();
+    siteConfig = data.config;
+    newsList = data.news;
+    tasks = data.tasks;
+
+    if (!selectedTaskId && tasks.length > 0) {
+      selectedTaskId = tasks[0].id;
+    }
+
+    applySiteConfig();
+    renderPublicNews();
+    updateBadges();
+
+    if (currentView === 'tasks') renderStudentTasksView();
+    if (currentView === 'teacher') renderTeacherView();
+    if (currentView === 'admin') renderAdminView();
+  } catch (err) {
+    console.error('Gagal terhubung ke server:', err);
+    showToast('Gagal terhubung ke server backend.');
+  }
+}
+
+// ==================== THEME (DEFAULT DARK MODE) ====================
+const htmlEl = document.documentElement;
+if (localStorage.theme === 'light') {
+  htmlEl.classList.remove('dark');
+} else {
+  htmlEl.classList.add('dark');
+}
+
+function toggleTheme() {
+  htmlEl.classList.toggle('dark');
+  localStorage.theme = htmlEl.classList.contains('dark') ? 'dark' : 'light';
+}
+
+document.getElementById('theme-toggle').addEventListener('click', toggleTheme);
+document.getElementById('mobile-theme-toggle').addEventListener('click', toggleTheme);
+
+// ==================== APPLY SITE CONFIG ====================
+function applySiteConfig() {
+  const brandTitleEl = document.getElementById('brand-title');
+  if (siteConfig.portalName === 'PirantiReka') {
+    brandTitleEl.innerHTML = 'Piranti<span class="text-[#6C151E] dark:text-[#E89B93]">Reka</span>';
+  } else {
+    brandTitleEl.textContent = siteConfig.portalName;
+  }
+
+  document.getElementById('brand-initial').textContent = siteConfig.portalName.charAt(0).toUpperCase();
+  document.getElementById('hero-school-badge').innerHTML = `<span class="w-2 h-2 rounded-full bg-[#6C151E] dark:bg-[#F5DABF]"></span>${siteConfig.schoolName}`;
+  document.getElementById('admin-announcement-bar').textContent = siteConfig.announcement;
+
+  const emailEl = document.getElementById('contact-email-display');
+  if (emailEl) {
+    emailEl.textContent = siteConfig.contactEmail;
+    emailEl.parentElement.href = `mailto:${siteConfig.contactEmail}`;
+  }
+}
+
+// ==================== PRATINJAU FOTO BERITA ====================
+function updateNewsPhotoPreview(src) {
+  const box = document.getElementById('news-photo-preview-box');
+  const img = document.getElementById('news-photo-preview-img');
+  const removeBtn = document.getElementById('remove-news-photo-btn');
+
+  if (src) {
+    img.src = src;
+    box.classList.remove('hidden');
+    removeBtn.classList.remove('hidden');
+  } else {
+    img.src = '';
+    box.classList.add('hidden');
+    removeBtn.classList.add('hidden');
+  }
+}
+
+document.getElementById('news-photo-file').addEventListener('change', (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  document.getElementById('news-photo-url').value = '';
+  updateNewsPhotoPreview(URL.createObjectURL(file));
+});
+
+document.getElementById('news-photo-url').addEventListener('input', (e) => {
+  const urlVal = e.target.value.trim();
+  if (urlVal) {
+    document.getElementById('news-photo-file').value = '';
+    updateNewsPhotoPreview(urlVal);
+  } else {
+    updateNewsPhotoPreview('');
+  }
+});
+
+function clearNewsPhoto() {
+  currentEditingImage = '';
+  document.getElementById('news-photo-file').value = '';
+  document.getElementById('news-photo-url').value = '';
+  updateNewsPhotoPreview('');
+}
+
+// ==================== RENDER BERITA PUBLIK ====================
+function renderPublicNews() {
+  const grid = document.getElementById('public-news-grid');
+  if (!grid) return;
+
+  if (newsList.length === 0) {
+    grid.innerHTML = `<div class="md:col-span-3 p-8 rounded-3xl bg-[#F5DABF]/55 dark:bg-[#0F3D3A] border border-[#0F3D3A]/15 dark:border-[#F5DABF]/15 text-center text-sm text-[#0F3D3A]/70 dark:text-[#F5DABF]/70">Belum ada berita yang diterbitkan oleh Admin.</div>`;
+    return;
+  }
+
+  grid.innerHTML = newsList
+    .map(
+      (item) => `
+      <article class="flex flex-col justify-between rounded-3xl bg-[#F5DABF]/55 dark:bg-[#0F3D3A] border border-[#0F3D3A]/15 dark:border-[#F5DABF]/15 hover:border-[#6C151E] dark:hover:border-[#F5DABF]/45 transition-all overflow-hidden group">
+        <div>
+          ${
+            item.image
+              ? `<div class="aspect-video w-full bg-[#081D1B] overflow-hidden">
+                  <img src="${item.image}" alt="${item.title}" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
+                </div>`
+              : ''
+          }
+          <div class="p-6 pb-4">
+            <div class="flex items-center justify-between gap-2 mb-3">
+              <span class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#6C151E] text-[#F5DABF]">${item.category}</span>
+              <span class="text-[11px] font-mono text-[#0F3D3A]/65 dark:text-[#F5DABF]/65">${item.date}</span>
+            </div>
+            <h3 class="font-display font-bold text-base text-[#0F3D3A] dark:text-[#F5DABF] leading-snug mb-2 line-clamp-2">${item.title}</h3>
+            <p class="text-xs text-[#0F3D3A]/80 dark:text-[#F5DABF]/75 leading-relaxed line-clamp-3">${item.content}</p>
+          </div>
+        </div>
+        <div class="px-6 py-4 border-t border-[#0F3D3A]/10 dark:border-[#F5DABF]/10 flex items-center justify-between">
+          <span class="text-[11px] text-[#0F3D3A]/60 dark:text-[#F5DABF]/60">${item.author}</span>
+          <button type="button" onclick="openNewsModal('${item.id}')" class="text-xs font-bold text-[#6C151E] dark:text-[#F5DABF] hover:underline transition-colors">
+            Baca →
+          </button>
+        </div>
+      </article>
+    `
+    )
+    .join('');
+}
+
+function openNewsModal(newsId) {
+  const item = newsList.find((n) => n.id === newsId);
+  if (!item) return;
+
+  const imgWrapper = document.getElementById('modal-news-image-wrapper');
+  const imgEl = document.getElementById('modal-news-image');
+  if (item.image) {
+    imgEl.src = item.image;
+    imgWrapper.classList.remove('hidden');
+  } else {
+    imgEl.src = '';
+    imgWrapper.classList.add('hidden');
+  }
+
+  document.getElementById('modal-news-category').textContent = item.category;
+  document.getElementById('modal-news-meta').textContent = `${item.date} • Oleh ${item.author}`;
+  document.getElementById('modal-news-title').textContent = item.title;
+  document.getElementById('modal-news-content').textContent = item.content;
+
+  const modal = document.getElementById('news-reader-modal');
+  modal.classList.remove('hidden');
+  modal.classList.add('flex');
+}
+
+function closeNewsModal() {
+  const modal = document.getElementById('news-reader-modal');
+  modal.classList.add('hidden');
+  modal.classList.remove('flex');
+}
+
+document.getElementById('news-reader-modal').addEventListener('click', (e) => {
+  if (e.target.id === 'news-reader-modal') closeNewsModal();
+});
+
+// ==================== HEADER & NAVIGASI ====================
+const header = document.getElementById('main-header');
+window.addEventListener('scroll', () => {
+  if (window.scrollY > 24) {
+    header.classList.remove('h-20');
+    header.classList.add('h-16', 'shadow-lg');
+  } else {
+    header.classList.add('h-20');
+    header.classList.remove('h-16', 'shadow-lg');
+  }
+});
+
+function setActiveNav(navKey) {
+  document.querySelectorAll('.nav-link').forEach((link) => {
+    link.classList.toggle('active', link.dataset.nav === navKey);
+  });
+}
+
+function navigateTo(view, sectionId = null) {
+  closeMobileMenu();
+
+  if (view === 'teacher' && currentUser?.role !== 'guru') {
+    showToast('Akses ditolak! Halaman ini khusus untuk role Guru.');
+    openLoginModal('guru');
+    return;
+  }
+
+  if (view === 'admin' && currentUser?.role !== 'admin') {
+    showToast('Akses ditolak! Halaman ini khusus untuk role Admin.');
+    openLoginModal('admin');
+    return;
+  }
+
+  currentView = view;
+  ['view-home', 'view-tasks', 'view-teacher', 'view-admin'].forEach((v) =>
+    document.getElementById(v).classList.add('hidden')
+  );
+
+  if (view === 'tasks') {
+    document.getElementById('view-tasks').classList.remove('hidden');
+    setActiveNav('tugas');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    renderStudentTasksView();
+  } else if (view === 'teacher') {
+    document.getElementById('view-teacher').classList.remove('hidden');
+    setActiveNav('teacher');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    renderTeacherView();
+  } else if (view === 'admin') {
+    document.getElementById('view-admin').classList.remove('hidden');
+    setActiveNav('admin');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    renderAdminView();
+  } else {
+    document.getElementById('view-home').classList.remove('hidden');
+    setActiveNav(sectionId || 'beranda');
+    if (sectionId) {
+      const target = document.getElementById(sectionId);
+      if (target) setTimeout(() => target.scrollIntoView({ behavior: 'smooth' }), 30);
+    }
+  }
+}
+
+// ==================== MOBILE DRAWER & SEARCH ====================
+const mobileMenuBtn = document.getElementById('mobile-menu-btn');
+const mobileCloseBtn = document.getElementById('mobile-close-btn');
+const mobileDrawer = document.getElementById('mobile-drawer');
+const mobileBackdrop = document.getElementById('mobile-backdrop');
+
+function openMobileMenu() {
+  mobileMenuBtn.classList.add('menu-open');
+  mobileDrawer.classList.remove('translate-x-full');
+  mobileBackdrop.classList.remove('opacity-0', 'pointer-events-none');
+  document.body.classList.add('overflow-hidden');
+}
+
+function closeMobileMenu() {
+  mobileMenuBtn.classList.remove('menu-open');
+  mobileDrawer.classList.add('translate-x-full');
+  mobileBackdrop.classList.add('opacity-0', 'pointer-events-none');
+  document.body.classList.remove('overflow-hidden');
+}
+
+mobileMenuBtn.addEventListener('click', () => {
+  const isOpen = !mobileDrawer.classList.contains('translate-x-full');
+  isOpen ? closeMobileMenu() : openMobileMenu();
+});
+mobileCloseBtn.addEventListener('click', closeMobileMenu);
+mobileBackdrop.addEventListener('click', closeMobileMenu);
+
+const searchModal = document.getElementById('search-modal');
+const searchInput = document.getElementById('search-input');
+
+function openSearch() {
+  closeMobileMenu();
+  searchModal.classList.remove('hidden');
+  searchModal.classList.add('flex');
+  setTimeout(() => searchInput.focus(), 50);
+}
+
+function closeSearch() {
+  searchModal.classList.add('hidden');
+  searchModal.classList.remove('flex');
+}
+
+document.getElementById('search-btn').addEventListener('click', openSearch);
+document.getElementById('mobile-search-btn').addEventListener('click', openSearch);
+document.getElementById('search-close').addEventListener('click', closeSearch);
+searchModal.addEventListener('click', (e) => {
+  if (e.target === searchModal) closeSearch();
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    closeSearch();
+    closeLoginModal();
+    closeMobileMenu();
+    closeNewsModal();
+  }
+});
+
+// ==================== LOGIN SESI ====================
+const loginModal = document.getElementById('login-modal');
+
+function openLoginModal(defaultRole = 'siswa') {
+  closeMobileMenu();
+  switchLoginRole(defaultRole);
+  loginModal.classList.remove('hidden');
+  loginModal.classList.add('flex');
+}
+
+function closeLoginModal() {
+  loginModal.classList.add('hidden');
+  loginModal.classList.remove('flex');
+}
+
+loginModal.addEventListener('click', (e) => {
+  if (e.target === loginModal) closeLoginModal();
+});
+
+function switchLoginRole(role) {
+  document.getElementById('login-role').value = role;
+  ['siswa', 'guru', 'admin'].forEach((r) => {
+    const tab = document.getElementById(`role-tab-${r}`);
+    tab.className =
+      r === role
+        ? 'py-2 text-xs font-bold rounded-lg bg-[#6C151E] text-[#F5DABF] shadow-xs transition-colors'
+        : 'py-2 text-xs font-bold rounded-lg text-[#0F3D3A]/70 dark:text-[#F5DABF]/70 transition-colors';
+  });
+
+  const labelId = document.getElementById('label-login-id');
+  const inputId = document.getElementById('login-id');
+
+  if (role === 'siswa') {
+    labelId.textContent = 'NIS / Nomor Induk Siswa';
+    inputId.placeholder = 'Contoh: 20261210';
+  } else if (role === 'guru') {
+    labelId.textContent = 'NIP / Kode Guru';
+    inputId.placeholder = 'Contoh: 1988041201';
+  } else {
+    labelId.textContent = 'ID Administrator';
+    inputId.placeholder = 'Contoh: ADM-TKJ';
+  }
+}
+
+document.getElementById('login-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const role = document.getElementById('login-role').value;
+  const id = document.getElementById('login-id').value.trim();
+  const pin = document.getElementById('login-pin').value.trim();
+
+  const res = await fetch('/api/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id, role, pin }),
+  });
+
+  const data = await res.json();
+  if (!res.ok || !data.success) {
+    showToast(data.message || 'NIS/NIP atau PIN salah!');
+    return;
+  }
+
+  currentUser = data.user;
+  localStorage.setItem(KEY_USER, JSON.stringify(currentUser));
+  closeLoginModal();
+  renderAuthUI();
+  updateBadges();
+
+  if (role === 'guru') navigateTo('teacher');
+  else if (role === 'admin') navigateTo('admin');
+  else navigateTo('tasks');
+
+  showToast(`Selamat datang, ${currentUser.name}!`);
+});
+
+function logoutUser() {
+  currentUser = null;
+  localStorage.removeItem(KEY_USER);
+  renderAuthUI();
+  updateBadges();
+  navigateTo('home', 'beranda');
+  showToast('Anda telah keluar dari portal.');
+}
+
+function renderAuthUI() {
+  const desktopAuth = document.getElementById('desktop-auth-area');
+  const mobileAuth = document.getElementById('mobile-auth-area');
+
+  const isTeacher = currentUser?.role === 'guru';
+  const isAdmin = currentUser?.role === 'admin';
+
+  document.getElementById('nav-teacher-panel').classList.toggle('hidden', !isTeacher);
+  document.getElementById('mobile-nav-teacher').classList.toggle('hidden', !isTeacher);
+
+  document.getElementById('nav-admin-panel').classList.toggle('hidden', !isAdmin);
+  document.getElementById('mobile-nav-admin').classList.toggle('hidden', !isAdmin);
+
+  const homeNewsBtn = document.getElementById('home-manage-news-btn');
+  if (homeNewsBtn) homeNewsBtn.classList.toggle('hidden', !isAdmin);
+
+  // Ucapan Selamat Datang di Beranda
+  const welcomeBanner = document.getElementById('welcome-user-banner');
+  if (welcomeBanner) {
+    if (currentUser) {
+      welcomeBanner.classList.remove('hidden');
+      document.getElementById('welcome-user-name').textContent = currentUser.name;
+      document.getElementById('welcome-user-meta').textContent = `Sesi Aktif • ${currentUser.role.toUpperCase()} (${currentUser.info})`;
+    } else {
+      welcomeBanner.classList.add('hidden');
+    }
+  }
+
+  if (!currentUser) {
+    desktopAuth.innerHTML = `
+      <button type="button" onclick="openLoginModal('siswa')" class="px-4 py-2 rounded-full bg-[#6C151E] hover:bg-[#8A1C28] text-[#F5DABF] text-xs font-bold transition-all shadow-sm">
+        Masuk
+      </button>
+    `;
+    mobileAuth.innerHTML = `
+      <button type="button" onclick="openLoginModal('siswa')" class="w-full py-3 rounded-full bg-[#6C151E] text-[#F5DABF] text-xs font-bold">
+        Masuk Portal
+      </button>
+    `;
+  } else {
+    const initials = currentUser.name.split(' ').slice(0, 2).map((n) => n[0]).join('').toUpperCase();
+    desktopAuth.innerHTML = `
+      <div class="relative group">
+        <button type="button" class="flex items-center gap-2.5 pl-1.5 pr-3 py-1 rounded-full border border-[#0F3D3A]/20 dark:border-[#F5DABF]/20 bg-[#F5DABF] dark:bg-[#0F3D3A]">
+          <span class="w-7 h-7 rounded-full bg-[#6C151E] text-[#F5DABF] text-xs font-bold flex items-center justify-center">${initials}</span>
+          <div class="text-left hidden lg:block">
+            <p class="text-xs font-semibold text-[#0F3D3A] dark:text-[#F5DABF] leading-none">${currentUser.name.split(' ')[0]}</p>
+            <p class="text-[10px] font-mono uppercase text-[#0F3D3A]/65 dark:text-[#F5DABF]/65 mt-0.5">${currentUser.role} • ${currentUser.info}</p>
+          </div>
+        </button>
+        <div class="dropdown-menu absolute right-0 top-full pt-2 w-56 z-50">
+          <div class="bg-[#FBF2E8] dark:bg-[#0F3D3A] rounded-2xl shadow-2xl border border-[#0F3D3A]/20 dark:border-[#F5DABF]/15 p-2">
+            <div class="px-3 py-2 border-b border-[#0F3D3A]/15 dark:border-[#F5DABF]/10 mb-1">
+              <p class="text-xs font-bold text-[#0F3D3A] dark:text-[#F5DABF] truncate">${currentUser.name}</p>
+              <p class="text-[11px] font-mono text-[#0F3D3A]/65 dark:text-[#F5DABF]/65 uppercase">${currentUser.role} • ${currentUser.info}</p>
+            </div>
+            <button type="button" onclick="logoutUser()" class="w-full text-left px-3 py-2 rounded-xl text-xs font-semibold text-[#6C151E] dark:text-[#E89B93] hover:bg-[#6C151E]/10">
+              Keluar (Logout)
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    mobileAuth.innerHTML = `
+      <div class="flex items-center justify-between gap-3">
+        <div class="min-w-0">
+          <p class="text-xs font-bold text-[#0F3D3A] dark:text-[#F5DABF] truncate">${currentUser.name}</p>
+          <p class="text-[11px] font-mono text-[#0F3D3A]/65 dark:text-[#F5DABF]/65 uppercase truncate">${currentUser.role} • ${currentUser.info}</p>
+        </div>
+        <button type="button" onclick="logoutUser(); closeMobileMenu();" class="px-3.5 py-2 rounded-full text-xs font-semibold text-[#F5DABF] bg-[#6C151E] shrink-0">
+          Keluar
+        </button>
+      </div>
+    `;
+  }
+}
+
+// ==================== VIEW SISWA: PENGUMPULAN TUGAS ====================
+function getVisibleTasksForStudent() {
+  if (!currentUser || currentUser.role !== 'siswa') return tasks;
+  return tasks.filter((t) => t.targetClass === 'Semua Kelas' || t.targetClass === currentUser.info);
+}
+
+function updateBadges() {
+  const visibleTasks = getVisibleTasksForStudent();
+  const pendingCount =
+    currentUser?.role === 'siswa'
+      ? visibleTasks.filter((t) => !t.submissions.some((s) => s.studentId === currentUser.id)).length
+      : tasks.length;
+
+  document.getElementById('desktop-task-badge').textContent = pendingCount;
+  document.getElementById('mobile-task-badge').textContent = pendingCount;
+}
+
+function selectTask(taskId) {
+  selectedTaskId = taskId;
+  renderStudentTasksView();
+}
+
+function renderStudentTasksView() {
+  const isStudent = currentUser?.role === 'siswa';
+  document.getElementById('guest-warning-banner').classList.toggle('hidden', isStudent);
+
+  const visibleTasks = getVisibleTasksForStudent();
+  if (!visibleTasks.some((t) => t.id === selectedTaskId)) {
+    selectedTaskId = visibleTasks[0]?.id || null;
+  }
+
+  const headingEl = document.getElementById('student-welcome-heading');
+  if (headingEl) {
+    headingEl.innerHTML = currentUser
+      ? `Selamat datang, <span class="text-[#6C151E] dark:text-[#E89B93]">${currentUser.name}</span>!`
+      : 'Pengumpulan Tugas TKJ';
+  }
+
+  document.getElementById('student-task-subtitle').textContent = isStudent
+    ? `Daftar tugas aktif untuk kelas ${currentUser.info}. Pilih tugas di sebelah kiri untuk mengunggah jawaban.`
+    : 'Mode pratinjau. Login sebagai Siswa untuk mengirim jawaban.';
+
+  const listContainer = document.getElementById('task-list-container');
+  if (visibleTasks.length === 0) {
+    listContainer.innerHTML = `<div class="p-6 rounded-3xl bg-[#F5DABF]/55 dark:bg-[#0F3D3A] border border-[#0F3D3A]/15 dark:border-[#F5DABF]/15 text-sm">Belum ada tugas untuk kelas Anda.</div>`;
+    document.getElementById('task-detail-card').innerHTML = '';
+    return;
+  }
+
+  listContainer.innerHTML = visibleTasks
+    .map((task) => {
+      const mySub = isStudent ? task.submissions.find((s) => s.studentId === currentUser.id) : null;
+      const isSelected = task.id === selectedTaskId;
+      return `
+        <button type="button" onclick="selectTask('${task.id}')" class="w-full text-left p-5 rounded-2xl border transition-all ${
+        isSelected
+          ? 'bg-[#F5DABF] dark:bg-[#0F3D3A] border-[#6C151E] dark:border-[#F5DABF] ring-2 ring-[#6C151E]/25 dark:ring-[#F5DABF]/20'
+          : 'bg-[#F5DABF]/45 dark:bg-[#0F3D3A]/60 border-[#0F3D3A]/15 dark:border-[#F5DABF]/10 hover:border-[#6C151E]/60'
+      }">
+          <div class="flex items-center justify-between gap-2 mb-1.5">
+            <span class="text-[11px] font-mono font-semibold text-[#6C151E] dark:text-[#E89B93]">${task.subject} • ${task.targetClass}</span>
+            <span class="px-2.5 py-0.5 rounded-full text-[10px] font-semibold ${
+              mySub
+                ? 'bg-[#0F3D3A] text-[#F5DABF] dark:bg-[#F5DABF] dark:text-[#0F3D3A]'
+                : 'bg-[#6C151E] text-[#F5DABF]'
+            }">
+              ${mySub ? (mySub.grade ? `Dinilai: ${mySub.grade}` : 'Terkirim') : 'Belum Dikirim'}
+            </span>
+          </div>
+          <h3 class="font-display font-bold text-sm text-[#0F3D3A] dark:text-[#F5DABF]">${task.title}</h3>
+          <p class="text-xs text-[#0F3D3A]/65 dark:text-[#F5DABF]/65 mt-1">Tenggat: ${task.deadline}</p>
+        </button>
+      `;
+    })
+    .join('');
+
+  const activeTask = visibleTasks.find((t) => t.id === selectedTaskId) || visibleTasks[0];
+  const mySubmission = isStudent ? activeTask.submissions.find((s) => s.studentId === currentUser.id) : null;
+  const detailCard = document.getElementById('task-detail-card');
+
+  if (mySubmission) {
+    detailCard.innerHTML = `
+      <div class="pb-5 mb-5 border-b border-[#0F3D3A]/15 dark:border-[#F5DABF]/10 flex items-start justify-between gap-3">
+        <div>
+          <span class="text-xs font-mono font-semibold text-[#6C151E] dark:text-[#E89B93]">${activeTask.subject}</span>
+          <h2 class="font-display font-bold text-xl text-[#0F3D3A] dark:text-[#F5DABF] mt-0.5">${activeTask.title}</h2>
+        </div>
+        ${
+          mySubmission.grade
+            ? `<span class="px-3.5 py-1.5 rounded-full bg-[#6C151E] text-[#F5DABF] text-xs font-bold shrink-0">Nilai: ${mySubmission.grade}/100</span>`
+            : `<span class="px-3 py-1 rounded-full bg-[#0F3D3A] text-[#F5DABF] dark:bg-[#F5DABF] dark:text-[#0F3D3A] text-xs font-semibold shrink-0">Menunggu Penilaian</span>`
+        }
+      </div>
+      <p class="text-sm text-[#0F3D3A]/80 dark:text-[#F5DABF]/80 mb-6 leading-relaxed">${activeTask.description}</p>
+      <div class="p-5 rounded-2xl bg-[#FBF2E8] dark:bg-[#081D1B]/75 border border-[#0F3D3A]/15 dark:border-[#F5DABF]/15 space-y-2 mb-5">
+        <p class="text-xs font-mono font-bold uppercase text-[#6C151E] dark:text-[#E89B93]">Jawaban Anda</p>
+        <p class="text-sm font-semibold text-[#0F3D3A] dark:text-[#F5DABF]">
+          Berkas: ${mySubmission.fileUrl ? `<a href="${mySubmission.fileUrl}" target="_blank" class="underline">${mySubmission.fileName}</a>` : mySubmission.fileName}
+        </p>
+        ${mySubmission.link ? `<p class="text-xs text-[#0F3D3A]/75 dark:text-[#F5DABF]/75">Tautan: <a href="${mySubmission.link}" target="_blank" class="underline">${mySubmission.link}</a></p>` : ''}
+        ${mySubmission.note ? `<p class="text-xs text-[#0F3D3A]/75 dark:text-[#F5DABF]/75">Catatan: ${mySubmission.note}</p>` : ''}
+        <p class="text-[11px] font-mono text-[#0F3D3A]/60 dark:text-[#F5DABF]/60">Dikirim pada ${mySubmission.submittedAt}</p>
+      </div>
+      <button type="button" onclick="cancelStudentSubmission('${activeTask.id}')" class="px-4 py-2 rounded-full border border-[#6C151E] text-[#6C151E] dark:border-[#E89B93] dark:text-[#E89B93] text-xs font-semibold hover:bg-[#6C151E] hover:text-[#F5DABF]">
+        Batalkan & Kirim Ulang
+      </button>
+    `;
+  } else {
+    const disabledAttr = !isStudent ? 'disabled' : '';
+    detailCard.innerHTML = `
+      <div class="pb-5 mb-5 border-b border-[#0F3D3A]/15 dark:border-[#F5DABF]/10">
+        <span class="text-xs font-mono font-semibold text-[#6C151E] dark:text-[#E89B93]">${activeTask.subject} • Target: ${activeTask.targetClass}</span>
+        <h2 class="font-display font-bold text-xl text-[#0F3D3A] dark:text-[#F5DABF] mt-0.5">${activeTask.title}</h2>
+      </div>
+      <p class="text-sm text-[#0F3D3A]/80 dark:text-[#F5DABF]/80 mb-6 leading-relaxed">${activeTask.description}</p>
+      <form onsubmit="handleStudentSubmit(event, '${activeTask.id}')" class="space-y-4 ${!isStudent ? 'opacity-50 pointer-events-none' : ''}">
+        <div>
+          <label class="block text-xs font-semibold text-[#0F3D3A] dark:text-[#F5DABF] mb-1.5">Unggah File Tugas</label>
+          <input id="task-file-input" type="file" ${disabledAttr} class="w-full text-xs text-[#0F3D3A]/70 dark:text-[#F5DABF]/70 file:mr-4 file:py-2.5 file:px-4 file:rounded-full file:border-0 file:text-xs file:font-semibold file:bg-[#6C151E] file:text-[#F5DABF]" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-[#0F3D3A] dark:text-[#F5DABF] mb-1.5">Tautan Google Drive / GitHub (Opsional)</label>
+          <input id="task-link-input" type="url" ${disabledAttr} placeholder="https://..." class="w-full px-3.5 py-2.5 text-sm rounded-xl" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-[#0F3D3A] dark:text-[#F5DABF] mb-1.5">Catatan untuk Guru</label>
+          <textarea id="task-note-input" rows="2" ${disabledAttr} placeholder="Catatan singkat..." class="w-full px-3.5 py-2.5 text-sm rounded-xl"></textarea>
+        </div>
+        <button type="submit" ${disabledAttr} class="px-6 py-3 rounded-full bg-[#6C151E] hover:bg-[#8A1C28] text-[#F5DABF] text-xs font-bold shadow-md">
+          Kirim Jawaban ke Server
+        </button>
+      </form>
+    `;
+  }
+}
+
+async function handleStudentSubmit(e, taskId) {
+  e.preventDefault();
+  if (currentUser?.role !== 'siswa') return;
+
+  const fileInput = document.getElementById('task-file-input');
+  const linkVal = document.getElementById('task-link-input').value.trim();
+  const noteVal = document.getElementById('task-note-input').value.trim();
+
+  if ((!fileInput.files || !fileInput.files[0]) && !linkVal) {
+    showToast('Pilih file atau masukkan tautan tugas terlebih dahulu.');
+    return;
+  }
+
+  const formData = new FormData();
+  formData.append('studentId', currentUser.id);
+  formData.append('studentName', currentUser.name);
+  formData.append('studentClass', currentUser.info);
+  formData.append('link', linkVal);
+  formData.append('note', noteVal);
+  if (fileInput.files?.[0]) {
+    formData.append('taskFile', fileInput.files[0]);
+  }
+
+  await fetch(`/api/tasks/${taskId}/submit`, { method: 'POST', body: formData });
+  await syncFromServer();
+  showToast('Jawaban tugas berhasil dikirim ke server!');
+}
+
+async function cancelStudentSubmission(taskId) {
+  if (currentUser?.role !== 'siswa') return;
+  await fetch(`/api/tasks/${taskId}/submit/${currentUser.id}`, { method: 'DELETE' });
+  await syncFromServer();
+  showToast('Pengumpulan dibatalkan.');
+}
+
+// ==================== VIEW GURU: BUAT, IMPORT EXCEL, HAPUS TUGAS & NILAI SISWA ====================
+document.getElementById('teacher-create-task-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (currentUser?.role !== 'guru') return;
+
+  const rawDeadline = document.getElementById('new-task-deadline').value;
+  const formattedDeadline = formatDeadlineDate(rawDeadline);
+
+  const payload = {
+    subject: document.getElementById('new-task-subject').value.trim(),
+    title: document.getElementById('new-task-title').value.trim(),
+    targetClass: document.getElementById('new-task-class').value,
+    deadline: formattedDeadline,
+    description: document.getElementById('new-task-desc').value.trim(),
+  };
+
+  await fetch('/api/tasks', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+
+  e.target.reset();
+  await syncFromServer();
+  showToast('Tugas baru berhasil diterbitkan ke seluruh siswa!');
+});
+
+async function handleBulkImportTasks() {
+  if (currentUser?.role !== 'guru') return;
+  const rawText = document.getElementById('bulk-tasks-input').value.trim();
+  if (!rawText) return;
+
+  const lines = rawText.split('\n').filter((line) => line.trim() !== '');
+  const parsedTasks = [];
+
+  for (const line of lines) {
+    const parts = line.split(/\t|;/).map((p) => p.trim());
+    if (parts.length >= 4) {
+      parsedTasks.push({
+        subject: parts[0],
+        title: parts[1],
+        targetClass: parts[2] || 'Semua Kelas',
+        deadline: formatDeadlineDate(parts[3]),
+        description: parts[4] || 'Kerjakan sesuai instruksi yang diberikan di kelas.',
+      });
+    }
+  }
+
+  if (parsedTasks.length === 0) {
+    showToast('Format tidak sesuai. Gunakan: Mapel;Judul;Kelas;Tenggat;Instruksi');
+    return;
+  }
+
+  await fetch('/api/tasks/bulk', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ tasks: parsedTasks }),
+  });
+
+  document.getElementById('bulk-tasks-input').value = '';
+  await syncFromServer();
+  showToast(`${parsedTasks.length} tugas berhasil di-import dari Excel!`);
+}
+
+async function deleteTask(taskId) {
+  if (currentUser?.role !== 'guru') return;
+  await fetch(`/api/tasks/${taskId}`, { method: 'DELETE' });
+  await syncFromServer();
+  showToast('Tugas berhasil dihapus.');
+}
+
+async function gradeSubmission(taskId, studentId) {
+  const input = document.getElementById(`grade-${taskId}-${studentId}`);
+  const gradeVal = input.value.trim();
+  if (!gradeVal) return;
+
+  await fetch(`/api/tasks/${taskId}/grade/${studentId}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ grade: gradeVal }),
+  });
+
+  await syncFromServer();
+  showToast(`Nilai ${gradeVal} berhasil disimpan!`);
+}
+
+function renderTeacherView() {
+  // 1. Render Daftar Tugas Aktif (dengan tombol Hapus Tugas)
+  const taskListEl = document.getElementById('teacher-tasks-list');
+  if (taskListEl) {
+    if (tasks.length === 0) {
+      taskListEl.innerHTML = `<p class="text-xs text-[#0F3D3A]/65 dark:text-[#F5DABF]/65">Belum ada tugas yang diterbitkan.</p>`;
+    } else {
+      taskListEl.innerHTML = tasks
+        .map(
+          (t) => `
+          <div class="p-4 rounded-2xl border border-[#0F3D3A]/15 dark:border-[#F5DABF]/10 bg-[#FBF2E8] dark:bg-[#081D1B]/75 flex items-center justify-between gap-3">
+            <div class="min-w-0">
+              <div class="flex flex-wrap items-center gap-2 mb-0.5">
+                <span class="text-[11px] font-mono font-semibold text-[#6C151E] dark:text-[#E89B93]">${t.subject}</span>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#0F3D3A] text-[#F5DABF] dark:bg-[#F5DABF] dark:text-[#0F3D3A]">${t.targetClass}</span>
+              </div>
+              <h4 class="font-display font-bold text-sm text-[#0F3D3A] dark:text-[#F5DABF] truncate">${t.title}</h4>
+              <p class="text-[11px] font-mono text-[#0F3D3A]/65 dark:text-[#F5DABF]/65 mt-0.5">Tenggat: ${t.deadline} • ${t.submissions.length} terkumpul</p>
+            </div>
+            <button type="button" onclick="deleteTask('${t.id}')" class="px-3.5 py-1.5 rounded-full bg-[#6C151E] hover:bg-[#8A1C28] text-[#F5DABF] text-xs font-semibold shrink-0 transition-colors">
+              Hapus
+            </button>
+          </div>
+        `
+        )
+        .join('');
+    }
+  }
+
+  // 2. Render Jawaban Siswa yang Masuk
+  const container = document.getElementById('teacher-submissions-list');
+  const allSubmissions = [];
+
+  tasks.forEach((task) => {
+    task.submissions.forEach((sub) => {
+      allSubmissions.push({ task, sub });
+    });
+  });
+
+  if (allSubmissions.length === 0) {
+    container.innerHTML = `<p class="text-sm text-[#0F3D3A]/65 dark:text-[#F5DABF]/65">Belum ada siswa yang mengumpulkan tugas.</p>`;
+    return;
+  }
+
+  container.innerHTML = allSubmissions
+    .map(
+      ({ task, sub }) => `
+      <div class="p-4 rounded-2xl border border-[#0F3D3A]/15 dark:border-[#F5DABF]/10 bg-[#FBF2E8] dark:bg-[#081D1B]/75 space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <div>
+            <span class="text-[11px] font-mono font-semibold text-[#6C151E] dark:text-[#E89B93]">${task.subject} • ${task.title}</span>
+            <h4 class="font-display font-bold text-sm text-[#0F3D3A] dark:text-[#F5DABF]">${sub.studentName} (${sub.studentClass})</h4>
+          </div>
+          <span class="text-[11px] font-mono text-[#0F3D3A]/60 dark:text-[#F5DABF]/60">${sub.submittedAt}</span>
+        </div>
+        <p class="text-xs text-[#0F3D3A]/85 dark:text-[#F5DABF]/85">
+          Berkas: ${sub.fileUrl ? `<a href="${sub.fileUrl}" target="_blank" class="font-bold underline text-[#6C151E] dark:text-[#E89B93]">Unduh (${sub.fileName})</a>` : `<strong>${sub.fileName}</strong>`}
+          ${sub.link ? `• <a href="${sub.link}" target="_blank" class="text-[#6C151E] dark:text-[#E89B93] underline">Buka Tautan</a>` : ''}
+        </p>
+        ${sub.note ? `<p class="text-xs text-[#0F3D3A]/65 dark:text-[#F5DABF]/65 italic">"${sub.note}"</p>` : ''}
+        <div class="pt-2 flex items-center gap-2">
+          <input id="grade-${task.id}-${sub.studentId}" type="number" min="0" max="100" value="${sub.grade || ''}" placeholder="Nilai (0-100)" class="w-32 px-3 py-1.5 text-xs rounded-xl" />
+          <button type="button" onclick="gradeSubmission('${task.id}', '${sub.studentId}')" class="px-4 py-1.5 rounded-full bg-[#6C151E] hover:bg-[#8A1C28] text-[#F5DABF] text-xs font-bold">
+            Simpan Nilai
+          </button>
+        </div>
+      </div>
+    `
+    )
+    .join('');
+}
+
+// ==================== VIEW ADMIN: KONFIGURASI WEB & BERITA ====================
+function renderAdminView() {
+  if (currentUser?.role !== 'admin') return;
+
+  document.getElementById('cfg-portal-name').value = siteConfig.portalName;
+  document.getElementById('cfg-school-name').value = siteConfig.schoolName;
+  document.getElementById('cfg-contact-email').value = siteConfig.contactEmail;
+  document.getElementById('cfg-announcement').value = siteConfig.announcement;
+
+  const totalSubmissions = tasks.reduce((acc, t) => acc + t.submissions.length, 0);
+  document.getElementById('admin-stats-box').innerHTML = `
+    <div class="flex justify-between py-2 border-b border-[#0F3D3A]/15 dark:border-[#F5DABF]/10">
+      <span class="text-[#0F3D3A]/70 dark:text-[#F5DABF]/70">Total Berita Terbit</span>
+      <span class="font-bold font-mono">${newsList.length} Artikel</span>
+    </div>
+    <div class="flex justify-between py-2 border-b border-[#0F3D3A]/15 dark:border-[#F5DABF]/10">
+      <span class="text-[#0F3D3A]/70 dark:text-[#F5DABF]/70">Total Tugas Aktif</span>
+      <span class="font-bold font-mono">${tasks.length} Tugas</span>
+    </div>
+    <div class="flex justify-between py-2">
+      <span class="text-[#0F3D3A]/70 dark:text-[#F5DABF]/70">Jawaban Terkumpul</span>
+      <span class="font-bold font-mono">${totalSubmissions} Berkas</span>
+    </div>
+  `;
+
+  renderAdminNewsList();
+  renderAdminUsersList();
+}
+
+function renderAdminNewsList() {
+  const container = document.getElementById('admin-news-list');
+  if (!container) return;
+
+  if (newsList.length === 0) {
+    container.innerHTML = `<p class="text-xs text-[#0F3D3A]/65 dark:text-[#F5DABF]/65">Belum ada berita.</p>`;
+    return;
+  }
+
+  container.innerHTML = newsList
+    .map(
+      (item) => `
+      <div class="p-3.5 rounded-2xl border border-[#0F3D3A]/15 dark:border-[#F5DABF]/10 bg-[#FBF2E8] dark:bg-[#081D1B]/75 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="flex items-center gap-3 min-w-0">
+          ${
+            item.image
+              ? `<img src="${item.image}" alt="" class="w-16 h-12 rounded-xl object-cover shrink-0 border border-[#0F3D3A]/15 dark:border-[#F5DABF]/15" />`
+              : `<div class="w-16 h-12 rounded-xl bg-[#F5DABF] dark:bg-[#0F3D3A] flex items-center justify-center text-[10px] shrink-0">No Foto</div>`
+          }
+          <div class="min-w-0">
+            <div class="flex items-center gap-2 mb-0.5">
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#6C151E] text-[#F5DABF]">${item.category}</span>
+              <span class="text-[11px] font-mono text-[#0F3D3A]/60 dark:text-[#F5DABF]/60">${item.date}</span>
+            </div>
+            <h4 class="font-display font-bold text-sm text-[#0F3D3A] dark:text-[#F5DABF] truncate">${item.title}</h4>
+            <p class="text-xs text-[#0F3D3A]/65 dark:text-[#F5DABF]/65 truncate">${item.content}</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <button type="button" onclick="startEditNews('${item.id}')" class="px-3.5 py-1.5 rounded-full bg-[#F5DABF] text-[#0F3D3A] dark:bg-[#0F3D3A] dark:text-[#F5DABF] border border-[#0F3D3A]/20 dark:border-[#F5DABF]/20 text-xs font-semibold">
+            Edit
+          </button>
+          <button type="button" onclick="deleteNews('${item.id}')" class="px-3.5 py-1.5 rounded-full bg-[#6C151E] text-[#F5DABF] text-xs font-semibold">
+            Hapus
+          </button>
+        </div>
+      </div>
+    `
+    )
+    .join('');
+}
+
+document.getElementById('admin-news-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (currentUser?.role !== 'admin') return;
+
+  const editId = document.getElementById('news-edit-id').value;
+  const formData = new FormData();
+  formData.append('title', document.getElementById('news-title-input').value.trim());
+  formData.append('category', document.getElementById('news-category-input').value);
+  formData.append('content', document.getElementById('news-content-input').value.trim());
+  formData.append('author', currentUser.name);
+
+  const photoFile = document.getElementById('news-photo-file').files?.[0];
+  const photoUrl = document.getElementById('news-photo-url').value.trim();
+
+  if (photoFile) {
+    formData.append('photo', photoFile);
+  } else if (photoUrl) {
+    formData.append('photoUrl', photoUrl);
+  } else if (editId) {
+    formData.append('existingImage', currentEditingImage);
+  }
+
+  if (editId) {
+    await fetch(`/api/news/${editId}`, { method: 'PUT', body: formData });
+    showToast('Berita berhasil diperbarui!');
+  } else {
+    await fetch('/api/news', { method: 'POST', body: formData });
+    showToast('Berita baru berhasil dipublikasikan!');
+  }
+
+  cancelEditNews();
+  await syncFromServer();
+});
+
+function startEditNews(newsId) {
+  if (currentUser?.role !== 'admin') return;
+  const item = newsList.find((n) => n.id === newsId);
+  if (!item) return;
+
+  currentEditingImage = item.image || '';
+  document.getElementById('news-edit-id').value = item.id;
+  document.getElementById('news-title-input').value = item.title;
+  document.getElementById('news-category-input').value = item.category;
+  document.getElementById('news-content-input').value = item.content;
+  document.getElementById('news-photo-url').value = item.image || '';
+  updateNewsPhotoPreview(item.image || '');
+
+  document.getElementById('news-form-heading').textContent = 'Edit Berita';
+  document.getElementById('news-submit-btn').textContent = 'Simpan Perubahan Berita';
+  document.getElementById('cancel-edit-news-btn').classList.remove('hidden');
+  document.getElementById('news-title-input').focus();
+}
+
+function cancelEditNews() {
+  document.getElementById('admin-news-form').reset();
+  document.getElementById('news-edit-id').value = '';
+  clearNewsPhoto();
+  document.getElementById('news-form-heading').textContent = 'Terbitkan Berita Baru';
+  document.getElementById('news-submit-btn').textContent = '+ Publikasikan Berita';
+  document.getElementById('cancel-edit-news-btn').classList.add('hidden');
+}
+
+async function deleteNews(newsId) {
+  if (currentUser?.role !== 'admin') return;
+  await fetch(`/api/news/${newsId}`, { method: 'DELETE' });
+  if (document.getElementById('news-edit-id').value === newsId) cancelEditNews();
+  await syncFromServer();
+  showToast('Berita berhasil dihapus.');
+}
+
+document.getElementById('admin-config-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (currentUser?.role !== 'admin') return;
+
+  const payload = {
+    portalName: document.getElementById('cfg-portal-name').value.trim(),
+    schoolName: document.getElementById('cfg-school-name').value.trim(),
+    contactEmail: document.getElementById('cfg-contact-email').value.trim(),
+    announcement: document.getElementById('cfg-announcement').value.trim(),
+  };
+
+  await fetch('/api/config', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+
+  await syncFromServer();
+  showToast('Identitas portal berhasil disimpan ke server!');
+});
+
+// ==================== TOAST HELPER ====================
+let toastTimeout;
+function showToast(message) {
+  const toast = document.getElementById('toast');
+  document.getElementById('toast-message').textContent = message;
+  toast.classList.remove('translate-y-20', 'opacity-0');
+  clearTimeout(toastTimeout);
+  toastTimeout = setTimeout(() => {
+    toast.classList.add('translate-y-20', 'opacity-0');
+  }, 3000);
+}
+
+// ==================== KELOLA AKUN PENGGUNA (ADMIN) ====================
+async function renderAdminUsersList() {
+  const container = document.getElementById('admin-users-list');
+  if (!container) return;
+
+  const res = await fetch('/api/users');
+  const { users } = await res.json();
+
+  container.innerHTML = users
+    .map(
+      (u) => `
+      <div class="p-3 rounded-2xl border border-[#0F3D3A]/15 dark:border-[#F5DABF]/10 bg-[#FBF2E8] dark:bg-[#081D1B]/75 flex items-center justify-between gap-3">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-[#6C151E] text-[#F5DABF]">${u.role}</span>
+            <span class="text-xs font-mono font-bold text-[#0F3D3A] dark:text-[#F5DABF]">${u.id}</span>
+            <span class="text-[11px] font-mono text-[#0F3D3A]/60 dark:text-[#F5DABF]/60">• PIN: ${u.pin}</span>
+          </div>
+          <p class="font-display font-bold text-sm text-[#0F3D3A] dark:text-[#F5DABF] truncate mt-0.5">${u.name} <span class="font-normal text-xs opacity-75">(${u.info})</span></p>
+        </div>
+        ${
+          u.id !== 'ADM-TKJ'
+            ? `<button type="button" onclick="deleteUser('${u.id}')" class="px-3 py-1 rounded-full bg-[#6C151E] text-[#F5DABF] text-xs font-semibold shrink-0">Hapus</button>`
+            : `<span class="text-[11px] font-mono opacity-60 shrink-0">Utama</span>`
+        }
+      </div>
+    `
+    )
+    .join('');
+}
+
+document.getElementById('admin-add-user-form')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (currentUser?.role !== 'admin') return;
+
+  const payload = {
+    role: document.getElementById('user-role-input').value,
+    id: document.getElementById('user-id-input').value.trim(),
+    name: document.getElementById('user-name-input').value.trim(),
+    info: document.getElementById('user-info-input').value.trim(),
+    pin: document.getElementById('user-pin-input').value.trim(),
+  };
+
+  await fetch('/api/users', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+
+  e.target.reset();
+  document.getElementById('user-pin-input').value = '1234';
+  renderAdminUsersList();
+  showToast(`Akun ${payload.name} berhasil disimpan!`);
+});
+
+async function handleBulkImportUsers() {
+  if (currentUser?.role !== 'admin') return;
+  const rawText = document.getElementById('bulk-users-input').value.trim();
+  const role = document.getElementById('bulk-role-select').value;
+  if (!rawText) return;
+
+  const lines = rawText.split('\n').filter((line) => line.trim() !== '');
+  const parsedUsers = [];
+
+  for (const line of lines) {
+    const parts = line.split(/\t|;|,/).map((p) => p.trim());
+    if (parts.length >= 3) {
+      parsedUsers.push({
+        id: parts[0],
+        name: parts[1],
+        info: parts[2],
+        pin: parts[3] || '1234',
+        role,
+      });
+    }
+  }
+
+  if (parsedUsers.length === 0) {
+    showToast('Format tidak sesuai. Gunakan: NIS;Nama;Kelas;PIN');
+    return;
+  }
+
+  await fetch('/api/users/bulk', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ users: parsedUsers }),
+  });
+
+  document.getElementById('bulk-users-input').value = '';
+  renderAdminUsersList();
+  showToast(`${parsedUsers.length} akun berhasil di-import!`);
+}
+
+async function deleteUser(userId) {
+  if (currentUser?.role !== 'admin') return;
+  await fetch(`/api/users/${userId}`, { method: 'DELETE' });
+  renderAdminUsersList();
+  showToast('Akun pengguna dihapus.');
+}
+
+// ==================== INITIALIZE ====================
+renderAuthUI();
+syncFromServer();
