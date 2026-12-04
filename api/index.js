@@ -36,12 +36,17 @@ const upload = multer({ storage, limits: { fileSize: 25 * 1024 * 1024 } });
 let _db = null;
 let _initDone = false;
 
+const DEFAULT_TURSO_URL = "libsql://pirantireka-db-osmapanjoe.aws-ap-southeast-1.turso.io";
+const DEFAULT_TURSO_TOKEN = "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCJ9.eyJhIjoicnciLCJpYXQiOjE3OTYzODYxMDEsImlkIjoiMDFhMjQwZjMtOGQwMS03ODg3LWE5NTYtZTg3NmIxMTdkZGZjIiwia2lkIjoicHBDUklOSmdfbXJfaFBCam9LeHFXaVJFcHhnSVYwTjdXMDNFT2xBVWtlQSIsInJpZCI6Ijk2ZjJkMzE2LTYwNDctNGUyNy05NjdmLWI2Mzg2MzNlODg4NyJ9.XrvCVbkhA2MVKGsV5STLMBx5oqeLdl8i7TFRh3PEjScasnqtQIT-5UWaC9YaGPreYS7PjBtdGlkpSXsajXfBBQ";
+
 async function getDb() {
   if (!_db) {
-    const { createClient } = await import('@libsql/client');
+    const { createClient } = await import("@libsql/client");
+    const dbUrl = (process.env.TURSO_DATABASE_URL || DEFAULT_TURSO_URL).trim();
+    const dbToken = (process.env.TURSO_AUTH_TOKEN || DEFAULT_TURSO_TOKEN).trim();
     _db = createClient({
-      url: process.env.TURSO_DATABASE_URL,
-      authToken: process.env.TURSO_AUTH_TOKEN,
+      url: dbUrl,
+      authToken: dbToken,
     });
   }
 
@@ -95,54 +100,54 @@ async function getDb() {
         grade TEXT,
         UNIQUE(taskId, studentId)
       )`
-    ], 'write');
+    ], "write");
 
-    const userRes = await _db.execute('SELECT COUNT(*) as count FROM users');
+    const userRes = await _db.execute("SELECT COUNT(*) as count FROM users");
     if (Number(userRes.rows[0].count) === 0) {
       await _db.batch([
         {
-          sql: 'INSERT INTO users (id, name, role, info, session, pin) VALUES (?, ?, ?, ?, ?, ?)',
-          args: ['ADM-TKJ', 'Admin Lab TKJ', 'admin', 'Administrator', '', 'hilally11'],
+          sql: "INSERT INTO users (id, name, role, info, session, pin) VALUES (?, ?, ?, ?, ?, ?)",
+          args: ["ADM-TKJ", "Admin Lab TKJ", "admin", "Administrator", "", "hilally11"],
         },
         {
-          sql: 'INSERT INTO users (id, name, role, info, session, pin) VALUES (?, ?, ?, ?, ?, ?)',
-          args: ['1988041201', 'Guru Produktif TKJ', 'guru', 'Guru Administrasi Sistem Jaringan', '', '1234'],
+          sql: "INSERT INTO users (id, name, role, info, session, pin) VALUES (?, ?, ?, ?, ?, ?)",
+          args: ["1988041201", "Guru Produktif TKJ", "guru", "Guru Administrasi Sistem Jaringan", "", "1234"],
         },
         {
-          sql: 'INSERT INTO users (id, name, role, info, session, pin) VALUES (?, ?, ?, ?, ?, ?)',
-          args: ['20261210', 'Faiz Ied Al Hilally', 'siswa', 'XII-1', 'Kelas 12 Sesi 1', '1234'],
+          sql: "INSERT INTO users (id, name, role, info, session, pin) VALUES (?, ?, ?, ?, ?, ?)",
+          args: ["20261210", "Faiz Ied Al Hilally", "siswa", "XII-1", "Kelas 12 Sesi 1", "1234"],
         },
-      ], 'write');
+      ], "write");
     }
 
-    const cfgRes = await _db.execute('SELECT COUNT(*) as count FROM config');
+    const cfgRes = await _db.execute("SELECT COUNT(*) as count FROM config");
     if (Number(cfgRes.rows[0].count) === 0) {
       await _db.execute({
         sql: `INSERT INTO config (id, portalName, schoolName, contactEmail, announcement)
               VALUES (1, ?, ?, ?, ?)`,
         args: [
-          'PirantiReka',
-          'Teknik Komputer & Jaringan — MAN 8 Jombang',
-          'faizhilal86@gmail.com',
-          'Portal Praktikum & Pengumpulan Tugas Teknik Komputer dan Jaringan MAN 8 Jombang.',
+          "PirantiReka",
+          "Teknik Komputer & Jaringan — MAN 8 Jombang",
+          "faizhilal86@gmail.com",
+          "Portal Praktikum & Pengumpulan Tugas Teknik Komputer dan Jaringan MAN 8 Jombang.",
         ],
       });
     }
 
-    const newsRes = await _db.execute('SELECT COUNT(*) as count FROM news');
+    const newsRes = await _db.execute("SELECT COUNT(*) as count FROM news");
     if (Number(newsRes.rows[0].count) === 0) {
       await _db.batch([
         {
           sql: `INSERT INTO news (id, category, title, date, author, image, content, createdAt)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
           args: [
-            'n1',
-            'Info Server',
-            'Migrasi Server Praktikum TKJ ke Lingkungan Cloud & Ubuntu Server',
-            '29 Nov 2026',
-            'Admin Lab TKJ',
-            'https://images.unsplash.com/photo-1558494949-ef010cbdcc31?auto=format&fit=crop&w=800&q=80',
-            'Seluruh praktikum administrasi sistem jaringan dan pengumpulan tugas berbasis web kini berjalan terpusat dan terintegrasi cloud untuk Lab TKJ MAN 8 Jombang.',
+            "n1",
+            "Info Server",
+            "Migrasi Server Praktikum TKJ ke Lingkungan Cloud & Ubuntu Server",
+            "29 Nov 2026",
+            "Admin Lab TKJ",
+            "https://images.unsplash.com/photo-1558494949-ef010cbdcc31?auto=format&fit=crop&w=800&q=80",
+            "Seluruh praktikum administrasi sistem jaringan dan pengumpulan tugas berbasis web kini berjalan terpusat dan terintegrasi cloud untuk Lab TKJ MAN 8 Jombang.",
             Date.now(),
           ],
         },
@@ -150,32 +155,32 @@ async function getDb() {
           sql: `INSERT INTO news (id, category, title, date, author, image, content, createdAt)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
           args: [
-            'n2',
-            'Praktikum Lab',
-            'Jadwal Pemakaian Lab Jaringan & Pemeliharaan Perangkat Router',
-            '27 Nov 2026',
-            'Admin Lab TKJ',
-            'https://images.unsplash.com/photo-1544197150-b99a580bb7a8?auto=format&fit=crop&w=800&q=80',
-            'Diberitahukan kepada seluruh siswa kelas X, XI, dan XII bahwa pemeliharaan perangkat MikroTik dan switch manageable dilaksanakan pada hari Sabtu pukul 08.00 WIB.',
+            "n2",
+            "Praktikum Lab",
+            "Jadwal Pemakaian Lab Jaringan & Pemeliharaan Perangkat Router",
+            "27 Nov 2026",
+            "Admin Lab TKJ",
+            "https://images.unsplash.com/photo-1544197150-b99a580bb7a8?auto=format&fit=crop&w=800&q=80",
+            "Diberitahukan kepada seluruh siswa kelas X, XI, dan XII bahwa pemeliharaan perangkat MikroTik dan switch manageable dilaksanakan pada hari Sabtu pukul 08.00 WIB.",
             Date.now() - 1000,
           ],
         },
-      ], 'write');
+      ], "write");
     }
 
-    const taskRes = await _db.execute('SELECT COUNT(*) as count FROM tasks');
+    const taskRes = await _db.execute("SELECT COUNT(*) as count FROM tasks");
     if (Number(taskRes.rows[0].count) === 0) {
       await _db.batch([
         {
           sql: `INSERT INTO tasks (id, subject, title, targetClass, deadline, description, createdAt)
                 VALUES (?, ?, ?, ?, ?, ?, ?)`,
           args: [
-            't1',
-            'Administrasi Infrastruktur Jaringan',
-            'Konfigurasi VLAN & Inter-VLAN Routing',
-            'Semua Kelas',
-            'Besok, 23:59 WIB',
-            'Kumpulkan file topologi Packet Tracer (.pkt) beserta laporan langkah konfigurasi VLAN dalam format PDF.',
+            "t1",
+            "Administrasi Infrastruktur Jaringan",
+            "Konfigurasi VLAN & Inter-VLAN Routing",
+            "Semua Kelas",
+            "Besok, 23:59 WIB",
+            "Kumpulkan file topologi Packet Tracer (.pkt) beserta laporan langkah konfigurasi VLAN dalam format PDF.",
             Date.now(),
           ],
         },
@@ -183,16 +188,16 @@ async function getDb() {
           sql: `INSERT INTO tasks (id, subject, title, targetClass, deadline, description, createdAt)
                 VALUES (?, ?, ?, ?, ?, ?, ?)`,
           args: [
-            't2',
-            'Administrasi Sistem Jaringan',
-            'Instalasi Web Server & MySQL di Ubuntu Server',
-            'XII-1',
-            'Jumat, 17:00 WIB',
-            'Unggah dokumentasi pengujian layanan Nginx/Apache dan database MySQL pada server lokal.',
+            "t2",
+            "Administrasi Sistem Jaringan",
+            "Instalasi Web Server & MySQL di Ubuntu Server",
+            "XII-1",
+            "Jumat, 17:00 WIB",
+            "Unggah dokumentasi pengujian layanan Nginx/Apache dan database MySQL pada server lokal.",
             Date.now() - 1000,
           ],
         },
-      ], 'write');
+      ], "write");
     }
 
     _initDone = true;
