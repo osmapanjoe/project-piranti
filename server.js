@@ -4,7 +4,7 @@ const cors = require('cors');
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
-const { createClient } = require('@libsql/client');
+let _createClient = null;
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -40,14 +40,25 @@ const storage = isVercel
 const upload = multer({ storage, limits: { fileSize: 25 * 1024 * 1024 } });
 
 // ==================== KONEKSI DATABASE TURSO ====================
-const db = createClient({
-  url: process.env.TURSO_DATABASE_URL || 'file:pirantireka.db',
-  authToken: process.env.TURSO_AUTH_TOKEN,
-});
+let db = null;
+async function getDb() {
+  if (db) return db;
+  if (!_createClient) {
+    const mod = await import("@libsql/client");
+    _createClient = mod.createClient;
+  }
+  db = _createClient({
+    url: process.env.TURSO_DATABASE_URL || "file:pirantireka.db",
+    authToken: process.env.TURSO_AUTH_TOKEN,
+  });
+  return db;
+}
 
 let initPromise = null;
 
 async function ensureInit() {
+  const db = await getDb();
+  const db = await getDb();
   if (initPromise) return initPromise;
   initPromise = (async () => {
     await db.batch([
