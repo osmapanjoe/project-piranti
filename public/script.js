@@ -381,17 +381,26 @@ document.getElementById('login-form').addEventListener('submit', async (e) => {
   const id = document.getElementById('login-id').value.trim();
   const pin = document.getElementById('login-pin').value.trim();
 
-  const res = await fetch('/api/login', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ id, role, pin }),
-  });
+  try {
+    const res = await fetch('/api/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, role, pin }),
+    });
 
-  const data = await res.json();
-  if (!res.ok || !data.success) {
-    showToast(data.message || 'NIS/NIP atau PIN salah!');
-    return;
-  }
+    const rawText = await res.text();
+    let data = {};
+    try {
+      data = rawText ? JSON.parse(rawText) : {};
+    } catch (_) {
+      showToast(`Respons server tidak valid (HTTP ${res.status})`);
+      return;
+    }
+
+    if (!res.ok || !data.success) {
+      showToast(data.message || 'NIS/NIP atau PIN salah!');
+      return;
+    }
 
   currentUser = data.user;
   localStorage.setItem(KEY_USER, JSON.stringify(currentUser));
@@ -404,6 +413,9 @@ document.getElementById('login-form').addEventListener('submit', async (e) => {
   else navigateTo('tasks');
 
   showToast(`Selamat datang, ${currentUser.name}!`);
+  } catch (err) {
+    showToast(`Gagal menghubungi server: ${err.message || 'koneksi terputus'}`);
+  }
 });
 
 function logoutUser() {
