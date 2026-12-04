@@ -40,7 +40,7 @@ async function getDb() {
   if (!_db) {
     const { createClient } = await import('@libsql/client');
     _db = createClient({
-      url: process.env.TURSO_DATABASE_URL || 'file:pirantireka.db',
+      url: process.env.TURSO_DATABASE_URL,
       authToken: process.env.TURSO_AUTH_TOKEN,
     });
   }
@@ -210,6 +210,15 @@ function resolveUploadedUrl(file, fallbackUrl = '') {
 }
 
 // ==================== ENDPOINT API ====================
+
+app.get('/api/debug-env', (req, res) => {
+  const u = process.env.TURSO_DATABASE_URL;
+  res.json({
+    urlAda: !!u,
+    urlAwal: u ? u.slice(0, 12) : null,
+    tokenAda: !!process.env.TURSO_AUTH_TOKEN,
+  });
+});
 
 app.post('/api/login', async (req, res) => {
   try {
