@@ -1075,11 +1075,26 @@ async function handleBulkImportUsers() {
   for (const line of lines) {
     const parts = line.split(/\t|;|,/).map((p) => p.trim());
     if (parts.length >= 3) {
+      let session = "";
+      let pin = "1234";
+
+      if (parts.length >= 5) {
+        session = (parts[3] || "").trim();
+        pin = (parts[4] || "").trim() || "1234";
+      } else if (parts[3] && parts[3].includes(":")) {
+        const colonIdx = parts[3].lastIndexOf(":");
+        session = parts[3].slice(0, colonIdx).trim();
+        pin = parts[3].slice(colonIdx + 1).trim() || "1234";
+      } else {
+        pin = (parts[3] || "").trim() || "1234";
+      }
+
       parsedUsers.push({
         id: parts[0],
         name: parts[1],
         info: parts[2],
-        pin: parts[3] || '1234',
+        session,
+        pin,
         role,
       });
     }
