@@ -604,45 +604,65 @@ app.delete("/api/modules/:id", async (req, res) => {
   }
 });
 
+app.get("/api/attendance", async (req, res) => {
+  try {
+    const db = await getDb();
+    const result = await db.execute("SELECT * FROM attendance ORDER BY id DESC");
+    res.json({ success: true, attendance: result.rows || [] });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
 app.post("/api/attendance", async (req, res) => {
   try {
     const db = await getDb();
-    const {
-      id,
-      date,
-      subject,
-      status,
-      note,
-      userId,
-      userName,
-      userClass,
-      userRole,
-      recordedAt,
-    } = req.body;
-
-    const attId = id || `att-${Date.now()}`;
-    const timeStr =
-      recordedAt ||
+    const defaultTimeStr =
       new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }) + " WIB";
 
-    await db.execute({
-      sql: `INSERT INTO attendance (id, date, subject, status, note, userId, userName, userClass, userRole, recordedAt)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      args: [
-        attId,
-        date,
-        subject,
-        status,
-        note || "",
-        userId,
-        userName,
-        userClass,
-        userRole || "siswa",
-        timeStr,
-      ],
-    });
+    const items = Array.isArray(req.body?.records)
+      ? req.body.records
+      : Array.isArray(req.body)
+      ? req.body
+      : [req.body];
 
-    res.json({ success: true, id: attId });
+    if (items.length === 0) {
+      return res.status(400).json({ success: false, message: "Data presensi kosong." });
+    }
+
+    const insertedIds = [];
+
+    for (let i = 0; i < items.length; i++) {
+      const row = items[i] || {};
+      const attId = row.id || `att-${Date.now()}-${i}`;
+      const timeStr = row.recordedAt || defaultTimeStr;
+
+      await db.execute({
+        sql: `INSERT INTO attendance (id, date, subject, status, note, userId, userName, userClass, userRole, recordedAt)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        args: [
+          attId,
+          row.date || "",
+          row.subject || "",
+          row.status || "Hadir",
+          row.note || "",
+          row.userId || "",
+          row.userName || "",
+          row.userClass || "",
+          row.userRole || "siswa",
+          timeStr,
+        ],
+      });
+
+      insertedIds.push(attId);
+    }
+
+    res.json({
+      success: true,
+      id: insertedIds[0],
+      ids: insertedIds,
+      count: insertedIds.length,
+    });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
   }

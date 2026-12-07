@@ -847,61 +847,308 @@ async function cancelStudentSubmission(taskId) {
   showToast('Pengumpulan dibatalkan.');
 }
 
-// ==================== PRESENSI (SISWA & GURU) ====================
+// ==================== PRESENSI PER SESI (DIINPUT GURU) ====================
+let attendanceStudentsCache = [];
+let attendanceRosterDraft = {}; // key: studentId -> { status, note }
+
+function getSelectedAttendanceSessionLabel() {
+  const sel = document.getElementById('att-session')?.value || 'Sesi 1';
+  if (sel === 'CUSTOM') {
+    const customVal = (document.getElementById('att-session-custom')?.value || '').trim();
+    return customVal || 'Sesi Kustom';
+  }
+  return sel;
+}
+
+function toggleCustomSessionInput() {
+  const sel = document.getElementById('att-session')?.value;
+  const wrap = document.getElementById('att-custom-session-wrap');
+  if (!wrap) return;
+  wrap.classList.toggle('hidden', sel !== 'CUSTOM');
+}
+
+function encodeAttendanceNote(sessionName, teacherName, teacherId, rawNote) {
+  const cleanNote = (rawNote || '').trim();
+  const teacherTag = teacherName ? `${teacherName}${teacherId ? ` #${teacherId}` : ''}` : 'Guru TKJ';
+  const meta = `[Sesi: ${sessionName}] [Guru: ${teacherTag}]`;
+  return cleanNote ? `${meta} ${cleanNote}` : meta;
+}
+
+function parseAttendanceRecord(log) {
+  const rawNote = log.note || '';
+  const sessionMatch = rawNote.match(/\[Sesi:\s*([^\]]+)\]/i);
+  const teacherMatch = rawNote.match(/\[Guru:\s*([^\]]+)\]/i);
+
+  let sessionLabel = sessionMatch ? sessionMatch[1].trim() : '';
+  if (!sessionLabel && typeof log.subject === 'string' && log.subject.includes('•')) {
+    sessionLabel = log.subject.split('•').slice(1).join('•').trim();
+  }
+  if (!sessionLabel) sessionLabel = 'Sesi 1';
+
+  const teacherFull = teacherMatch ? teacherMatch[1].trim() : '';
+  const teacherIdMatch = teacherFull.match(/#([^\s]+)$/);
+  const teacherId = teacherIdMatch ? teacherIdMatch[1].trim() : '';
+  const teacherName = teacherIdMatch
+    ? teacherFull.replace(/#([^\s]+)$/, '').trim()
+    : teacherFull;
+
+  const cleanNote = rawNote
+    .replace(/\[Sesi:\s*[^\]]+\]/gi, '')
+    .replace(/\[Guru:\s*[^\]]+\]/gi, '')
+    .trim();
+
+  return {
+    ...log,
+    sessionLabel,
+    teacherName,
+    teacherId,
+    cleanNote,
+  };
+}
+
+async function loadStudentsForAttendance() {
+  try {
+    const res = await fetch('/api/users');
+    if (res.ok) {
+      const data = await res.json();
+      if (Array.isArray(data.users) && data.users.length > 0) {
+        attendanceStudentsCache = data.users.filter((u) => u.role === 'siswa');
+      }
+    }
+  } catch (_) {
+    // Gunakan cache/fallback bila offline
+  }
+
+  if (attendanceStudentsCache.length === 0) {
+    const mapById = new Map();
+    attendanceLogs.forEach((l) => {
+      if (l.userRole === 'siswa' && l.userId && l.userName) {
+        mapById.set(l.userId, {
+          id: l.userId,
+          name: l.userName,
+          info: l.userClass || 'XII-1',
+          role: 'siswa',
+        });
+      }
+    });
+    attendanceStudentsCache = Array.from(mapById.values());
+  }
+}
+
+function getStudentsByClass(className) {
+  const list = attendanceStudentsCache.filter(
+    (s) => String(s.info || '').trim().toUpperCase() === String(className || '').trim().toUpperCase()
+  );
+  if (list.length > 0) return list;
+
+  // Fallback jika belum ada siswa terdaftar pada kelas tersebut di /api/users
+  return [
+    { id: `demo-${className}-1`, name: `Siswa 01 (${className})`, info: className, role: 'siswa' },
+    { id: `demo-${className}-2`, name: `Siswa 02 (${className})`, info: className, role: 'siswa' },
+    { id: `demo-${className}-3`, name: `Siswa 03 (${className})`, info: className, role: 'siswa' },
+  ];
+}
+
 function initAttendanceDefaults() {
   const dateInput = document.getElementById('att-date');
   if (dateInput && !dateInput.value) {
     dateInput.value = new Date().toISOString().split('T')[0];
   }
+  toggleCustomSessionInput();
 }
 
-document.getElementById('student-attendance-form')?.addEventListener('submit', async (e) => {
-  e.preventDefault();
-  if (!currentUser) {
-    showToast('Silakan login terlebih dahulu untuk mencatat presensi.');
-    openLoginModal('siswa');
+function syncRosterDraftFromDom() {
+  const rows = document.querySelectorAll('[data-roster-student-id]');
+  rows.forEach((row) => {
+    const sid = row.getAttribute('data-roster-student-id');
+    const statusEl = row.querySelector('.roster-status-select');
+    const noteEl = row.querySelector('.roster-note-input');
+    if (sid && statusEl) {
+      attendanceRosterDraft[sid] = {
+        status: statusEl.value || 'Hadir',
+        note: noteEl ? noteEl.value : '',
+      };
+    }
+  });
+}
+
+function markAllAttendanceHadir() {
+  const selectEls = document.querySelectorAll('#att-student-roster .roster-status-select');
+  selectEls.forEach((sel) => {
+    sel.value = 'Hadir';
+  });
+  syncRosterDraftFromDom();
+  showToast('Semua siswa pada daftar sesi diset Hadir.');
+}
+
+function renderAttendanceSessionRoster() {
+  const isTeacher = currentUser?.role === 'guru' || currentUser?.role === 'admin';
+  const formEl = document.getElementById('teacher-attendance-session-form');
+  const noticeEl = document.getElementById('att-non-teacher-notice');
+  const rosterEl = document.getElementById('att-student-roster');
+  const classLabelEl = document.getElementById('att-roster-class-label');
+
+  if (!rosterEl) return;
+
+  const selectedClass = document.getElementById('att-class')?.value || 'XII-1';
+  if (classLabelEl) classLabelEl.textContent = selectedClass;
+
+  if (!isTeacher) {
+    if (formEl) formEl.classList.add('hidden');
+    if (noticeEl) noticeEl.classList.remove('hidden');
     return;
   }
 
-  const record = {
-    id: `att-${Date.now()}`,
-    date: document.getElementById('att-date').value,
-    subject: document.getElementById('att-subject').value.trim(),
-    status: document.getElementById('att-status').value,
-    note: document.getElementById('att-note').value.trim(),
-    userId: currentUser.id,
-    userName: currentUser.name,
-    userClass: currentUser.info,
-    userRole: currentUser.role,
-    recordedAt: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WIB',
-  };
+  if (formEl) formEl.classList.remove('hidden');
+  if (noticeEl) noticeEl.classList.add('hidden');
+
+  const students = getStudentsByClass(selectedClass);
+  const selectedDate = document.getElementById('att-date')?.value || '';
+  const selectedSession = getSelectedAttendanceSessionLabel();
+
+  // Cek apakah sudah ada data presensi tersimpan untuk kelas + tanggal + sesi ini
+  const existingMap = new Map();
+  attendanceLogs.forEach((raw) => {
+    const parsed = parseAttendanceRecord(raw);
+    if (
+      parsed.userClass === selectedClass &&
+      (!selectedDate || parsed.date === selectedDate) &&
+      parsed.sessionLabel.toLowerCase() === selectedSession.toLowerCase()
+    ) {
+      existingMap.set(parsed.userId, parsed);
+    }
+  });
+
+  rosterEl.innerHTML = students
+    .map((stu, idx) => {
+      const draft = attendanceRosterDraft[stu.id];
+      const existing = existingMap.get(stu.id);
+      const currentStatus = draft?.status || existing?.status || 'Hadir';
+      const currentNote = draft?.note ?? existing?.cleanNote ?? '';
+
+      return `
+        <div data-roster-student-id="${stu.id}" class="liquid-surface p-3 rounded-2xl space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <p class="font-display font-bold text-xs sm:text-sm text-[#0F3D3A] dark:text-[#F5DABF] truncate">
+                ${idx + 1}. ${stu.name}
+              </p>
+              <p class="text-[11px] font-mono opacity-65">${stu.info} • ID: ${stu.id}</p>
+            </div>
+            <select class="roster-status-select px-2.5 py-1.5 text-xs font-semibold rounded-xl shrink-0" onchange="syncRosterDraftFromDom()">
+              <option value="Hadir" ${currentStatus === 'Hadir' ? 'selected' : ''}>Hadir</option>
+              <option value="Izin" ${currentStatus === 'Izin' ? 'selected' : ''}>Izin</option>
+              <option value="Sakit" ${currentStatus === 'Sakit' ? 'selected' : ''}>Sakit</option>
+              <option value="Alpha" ${currentStatus === 'Alpha' ? 'selected' : ''}>Alpha</option>
+            </select>
+          </div>
+          <input type="text" value="${currentNote.replace(/"/g, '&quot;')}" oninput="syncRosterDraftFromDom()" placeholder="Catatan opsional (misal: terlambat / surat izin)..." class="roster-note-input w-full px-3 py-1.5 text-xs rounded-xl" />
+        </div>
+      `;
+    })
+    .join('');
+}
+
+document.getElementById('teacher-attendance-session-form')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!currentUser || (currentUser.role !== 'guru' && currentUser.role !== 'admin')) {
+    showToast('Hanya akun guru yang dapat menginput presensi per sesi.');
+    openLoginModal('guru');
+    return;
+  }
+
+  const dateVal = document.getElementById('att-date').value;
+  const classVal = document.getElementById('att-class').value;
+  const subjectRaw = document.getElementById('att-subject').value.trim();
+  const sessionVal = getSelectedAttendanceSessionLabel();
+  const timeStr =
+    new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WIB';
+
+  const rowEls = Array.from(document.querySelectorAll('#att-student-roster [data-roster-student-id]'));
+  if (rowEls.length === 0) {
+    showToast('Tidak ada daftar siswa untuk disimpan.');
+    return;
+  }
+
+  const students = getStudentsByClass(classVal);
+  const studentById = new Map(students.map((s) => [s.id, s]));
+
+  const records = rowEls.map((rowEl, idx) => {
+    const sid = rowEl.getAttribute('data-roster-student-id');
+    const stu = studentById.get(sid) || { id: sid, name: `Siswa ${idx + 1}`, info: classVal };
+    const statusVal = rowEl.querySelector('.roster-status-select')?.value || 'Hadir';
+    const noteVal = rowEl.querySelector('.roster-note-input')?.value || '';
+
+    return {
+      id: `att-${Date.now()}-${idx}`,
+      date: dateVal,
+      subject: `${subjectRaw} • ${sessionVal}`,
+      status: statusVal,
+      note: encodeAttendanceNote(sessionVal, currentUser.name, currentUser.id, noteVal),
+      userId: stu.id,
+      userName: stu.name,
+      userClass: classVal,
+      userRole: 'siswa',
+      recordedAt: timeStr,
+    };
+  });
 
   try {
     await fetch('/api/attendance', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(record),
+      body: JSON.stringify({ records }),
     });
   } catch (_) {
-    // Fallback ke penyimpanan lokal jika endpoint belum ada
+    // Fallback penyimpanan lokal bila koneksi terganggu
   }
 
-  attendanceLogs = [record, ...attendanceLogs];
+  attendanceLogs = [...records, ...attendanceLogs];
   saveLocalJson(KEY_ATTENDANCE, attendanceLogs);
-  document.getElementById('att-note').value = '';
+  attendanceRosterDraft = {};
   renderAttendanceView();
-  showToast(`Presensi (${record.status}) berhasil dicatat!`);
+  showToast(`Presensi ${classVal} (${sessionVal}) tersimpan untuk ${records.length} siswa.`);
 });
 
-function renderAttendanceView() {
+async function renderAttendanceView() {
   initAttendanceDefaults();
+  await loadStudentsForAttendance();
+  renderAttendanceSessionRoster();
+
   const filterClass = document.getElementById('att-filter-class')?.value || 'ALL';
+  const filterSession = document.getElementById('att-filter-session')?.value || 'ALL';
+  const filterTeacherQuery = (document.getElementById('att-filter-teacher')?.value || '')
+    .trim()
+    .toLowerCase();
+  const onlyMineWrap = document.getElementById('att-only-mine-wrap');
+  const onlyMineChecked = Boolean(document.getElementById('att-filter-mine')?.checked);
+
+  if (onlyMineWrap) {
+    onlyMineWrap.classList.toggle('hidden', currentUser?.role !== 'guru');
+  }
+
   const summaryEl = document.getElementById('attendance-summary-pills');
   const listEl = document.getElementById('attendance-log-list');
   if (!summaryEl || !listEl) return;
 
-  const visibleLogs = attendanceLogs.filter((log) => {
+  const parsedLogs = attendanceLogs.map(parseAttendanceRecord);
+
+  const visibleLogs = parsedLogs.filter((log) => {
     if (filterClass !== 'ALL' && log.userClass !== filterClass) return false;
+    if (filterSession !== 'ALL' && log.sessionLabel.toLowerCase() !== filterSession.toLowerCase()) {
+      return false;
+    }
+    if (currentUser?.role === 'guru' && onlyMineChecked) {
+      const sameId = log.teacherId && log.teacherId === currentUser.id;
+      const sameName =
+        log.teacherName &&
+        log.teacherName.toLowerCase() === String(currentUser.name || '').toLowerCase();
+      if (!sameId && !sameName) return false;
+    }
+    if (filterTeacherQuery) {
+      const hay = `${log.teacherName || ''} ${log.teacherId || ''}`.toLowerCase();
+      if (!hay.includes(filterTeacherQuery)) return false;
+    }
     if (currentUser?.role === 'siswa') {
       return log.userId === currentUser.id || log.userClass === currentUser.info;
     }
@@ -911,49 +1158,95 @@ function renderAttendanceView() {
   const hadirCount = visibleLogs.filter((l) => l.status === 'Hadir').length;
   const izinCount = visibleLogs.filter((l) => l.status === 'Izin').length;
   const sakitCount = visibleLogs.filter((l) => l.status === 'Sakit').length;
+  const alphaCount = visibleLogs.filter((l) => l.status === 'Alpha').length;
 
   summaryEl.innerHTML = `
-    <div class="liquid-surface p-3.5 rounded-2xl text-center">
-      <p class="text-[11px] font-mono uppercase opacity-70">Hadir</p>
-      <p class="font-display font-extrabold text-xl text-[#0F3D3A] dark:text-[#F5DABF] mt-0.5">${hadirCount}</p>
+    <div class="liquid-surface p-3 rounded-2xl text-center">
+      <p class="text-[10px] font-mono uppercase opacity-70">Hadir</p>
+      <p class="font-display font-extrabold text-lg text-[#0F3D3A] dark:text-[#F5DABF] mt-0.5">${hadirCount}</p>
     </div>
-    <div class="liquid-surface p-3.5 rounded-2xl text-center">
-      <p class="text-[11px] font-mono uppercase opacity-70">Izin</p>
-      <p class="font-display font-extrabold text-xl text-[#6C151E] dark:text-[#E89B93] mt-0.5">${izinCount}</p>
+    <div class="liquid-surface p-3 rounded-2xl text-center">
+      <p class="text-[10px] font-mono uppercase opacity-70">Izin</p>
+      <p class="font-display font-extrabold text-lg text-[#6C151E] dark:text-[#E89B93] mt-0.5">${izinCount}</p>
     </div>
-    <div class="liquid-surface p-3.5 rounded-2xl text-center">
-      <p class="text-[11px] font-mono uppercase opacity-70">Sakit</p>
-      <p class="font-display font-extrabold text-xl text-[#0F3D3A] dark:text-[#F5DABF] mt-0.5">${sakitCount}</p>
+    <div class="liquid-surface p-3 rounded-2xl text-center">
+      <p class="text-[10px] font-mono uppercase opacity-70">Sakit</p>
+      <p class="font-display font-extrabold text-lg text-[#0F3D3A] dark:text-[#F5DABF] mt-0.5">${sakitCount}</p>
+    </div>
+    <div class="liquid-surface p-3 rounded-2xl text-center">
+      <p class="text-[10px] font-mono uppercase opacity-70">Alpha</p>
+      <p class="font-display font-extrabold text-lg text-[#6C151E] dark:text-[#E89B93] mt-0.5">${alphaCount}</p>
     </div>
   `;
 
   if (visibleLogs.length === 0) {
-    listEl.innerHTML = `<p class="text-xs text-[#0F3D3A]/65 dark:text-[#F5DABF]/65">Belum ada data presensi yang tercatat.</p>`;
+    listEl.innerHTML = `<p class="text-xs text-[#0F3D3A]/65 dark:text-[#F5DABF]/65">Belum ada data presensi yang sesuai dengan filter sesi/kelas.</p>`;
     return;
   }
 
-  listEl.innerHTML = visibleLogs
-    .map(
-      (log) => `
-      <div class="liquid-surface p-4 rounded-2xl flex items-center justify-between gap-3">
-        <div class="min-w-0">
-          <div class="flex flex-wrap items-center gap-2 mb-0.5">
-            <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
-              log.status === 'Hadir'
-                ? 'bg-[#0F3D3A] text-[#F5DABF] dark:bg-[#F5DABF] dark:text-[#0F3D3A]'
-                : 'bg-[#6C151E] text-[#F5DABF]'
-            }">${log.status}</span>
-            <span class="text-[11px] font-mono text-[#0F3D3A]/65 dark:text-[#F5DABF]/65">${log.date} • ${log.recordedAt || ''}</span>
+  // Kelompokkan per Kelas + Tanggal + Sesi agar guru mudah membaca rekap sesi
+  const groupsMap = new Map();
+  visibleLogs.forEach((log) => {
+    const groupKey = `${log.userClass || '-'}|${log.date || '-'}|${log.sessionLabel || 'Sesi 1'}|${log.teacherName || ''}`;
+    if (!groupsMap.has(groupKey)) {
+      groupsMap.set(groupKey, {
+        userClass: log.userClass || '-',
+        date: log.date || '-',
+        sessionLabel: log.sessionLabel || 'Sesi 1',
+        teacherName: log.teacherName || 'Guru TKJ',
+        recordedAt: log.recordedAt || '',
+        items: [],
+      });
+    }
+    groupsMap.get(groupKey).items.push(log);
+  });
+
+  listEl.innerHTML = Array.from(groupsMap.values())
+    .map((grp) => {
+      const grpHadir = grp.items.filter((x) => x.status === 'Hadir').length;
+      const grpAbsen = grp.items.length - grpHadir;
+
+      return `
+        <div class="liquid-surface p-4 rounded-2xl space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/10">
+            <div>
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[#6C151E] text-[#F5DABF]">${grp.userClass}</span>
+                <span class="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[#0F3D3A] text-[#F5DABF] dark:bg-[#F5DABF] dark:text-[#0F3D3A]">${grp.sessionLabel}</span>
+                <span class="text-[11px] font-mono opacity-70">${grp.date} • ${grp.recordedAt}</span>
+              </div>
+              <p class="text-[11px] opacity-75 mt-1">Guru Pengabsen: <span class="font-semibold">${grp.teacherName}</span></p>
+            </div>
+            <div class="text-right text-[11px] font-mono">
+              <span class="font-bold text-[#0F3D3A] dark:text-[#F5DABF]">${grpHadir} Hadir</span>
+              ${grpAbsen > 0 ? `<span class="opacity-70"> • ${grpAbsen} Lainnya</span>` : ''}
+            </div>
           </div>
-          <p class="font-display font-bold text-sm text-[#0F3D3A] dark:text-[#F5DABF] truncate">${log.userName} <span class="text-xs font-normal opacity-75">(${log.userClass})</span></p>
-          <p class="text-xs text-[#0F3D3A]/75 dark:text-[#F5DABF]/75 truncate">${log.subject}${log.note ? ` — "${log.note}"` : ''}</p>
+
+          <div class="space-y-2">
+            ${grp.items
+              .map(
+                (item) => `
+              <div class="flex items-center justify-between gap-3 text-xs py-1">
+                <div class="min-w-0">
+                  <p class="font-semibold text-[#0F3D3A] dark:text-[#F5DABF] truncate">${item.userName}</p>
+                  <p class="text-[11px] opacity-70 truncate">${item.subject}${item.cleanNote ? ` — "${item.cleanNote}"` : ''}</p>
+                </div>
+                <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                  item.status === 'Hadir'
+                    ? 'bg-[#0F3D3A] text-[#F5DABF] dark:bg-[#F5DABF] dark:text-[#0F3D3A]'
+                    : 'bg-[#6C151E] text-[#F5DABF]'
+                }">${item.status}</span>
+              </div>
+            `
+              )
+              .join('')}
+          </div>
         </div>
-      </div>
-    `
-    )
+      `;
+    })
     .join('');
 }
-
 // ==================== VIEW GURU: TUGAS PRIBADI, MODUL & PRESENSI ====================
 document.getElementById('teacher-create-task-form').addEventListener('submit', async (e) => {
   e.preventDefault();

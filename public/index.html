@@ -457,64 +457,129 @@
           <button type="button" onclick="navigateTo('home', 'beranda')" class="inline-flex items-center gap-1.5 text-xs font-semibold text-rose-400 hover:underline mb-2 transition-colors">
             ← Kembali ke Beranda
           </button>
-          <h1 class="font-display font-extrabold text-3xl sm:text-4xl tracking-tight">Presensi Kelas &amp; Praktikum</h1>
-          <p class="text-sm opacity-75 mt-1">Catat kehadiran harian siswa dan pantau rekap presensi kelas TKJ.</p>
+          <h1 class="font-display font-extrabold text-3xl sm:text-4xl tracking-tight">Presensi Kelas &amp; Sesi Praktikum</h1>
+          <p class="text-sm opacity-75 mt-1">Guru mapel menginput kehadiran siswa per kelas &amp; sesi, serta memantau rekap sesi yang diampu.</p>
         </div>
       </div>
 
       <div class="grid lg:grid-cols-12 gap-8">
+        <!-- KOLOM INPUT GURU PER KELAS & SESI -->
         <div class="lg:col-span-5">
           <div class="liquid-glass rounded-3xl p-6 sm:p-8 shadow-xl">
-            <h2 class="font-display font-bold text-lg mb-1">Form Presensi Siswa</h2>
-            <p class="text-xs opacity-70 mb-5">Pilih status kehadiran dan sesi/mata pelajaran praktikum.</p>
+            <div class="flex items-center justify-between gap-2 mb-1">
+              <h2 class="font-display font-bold text-lg">Input Presensi per Sesi</h2>
+              <span class="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-rose-600 text-white">Guru Mapel</span>
+            </div>
+            <p class="text-xs opacity-70 mb-5">Pilih kelas, mata pelajaran, dan sesi untuk mengabsen daftar siswa.</p>
 
-            <form id="student-attendance-form" class="space-y-4">
-              <div>
-                <label class="block text-xs font-semibold mb-1.5">Tanggal</label>
-                <input id="att-date" type="date" required class="w-full px-3.5 py-2.5 text-sm rounded-xl" />
+            <div id="att-non-teacher-notice" class="hidden liquid-surface p-4 rounded-2xl mb-4 space-y-2.5">
+              <p class="text-xs font-semibold text-[#0F3D3A] dark:text-[#F5DABF]">
+                Pengisian presensi dilakukan oleh guru mapel per sesi.
+              </p>
+              <p class="text-xs opacity-75">
+                Silakan login menggunakan akun guru untuk membuka daftar siswa per kelas &amp; sesi, atau pantau rekap kehadiran di panel sebelah kanan.
+              </p>
+              <button type="button" onclick="openLoginModal('guru')" class="liquid-cta-primary px-4 py-2 rounded-full text-xs font-bold">
+                Login Akun Guru
+              </button>
+            </div>
+
+            <form id="teacher-attendance-session-form" class="space-y-4">
+              <div class="grid sm:grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-xs font-semibold mb-1.5">Tanggal</label>
+                  <input id="att-date" type="date" required class="w-full px-3.5 py-2.5 text-sm rounded-xl" />
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold mb-1.5">Kelas</label>
+                  <select id="att-class" onchange="renderAttendanceSessionRoster()" class="w-full px-3.5 py-2.5 text-sm rounded-xl">
+                    <option value="X-1">X-1</option>
+                    <option value="XI-1">XI-1</option>
+                    <option value="XI-4">XI-4</option>
+                    <option value="XII-1" selected>XII-1</option>
+                    <option value="XII-4">XII-4</option>
+                  </select>
+                </div>
               </div>
-              <div>
-                <label class="block text-xs font-semibold mb-1.5">Mata Pelajaran / Sesi</label>
-                <input id="att-subject" type="text" required placeholder="Contoh: ASJ / Praktikum Server" class="w-full px-3.5 py-2.5 text-sm rounded-xl" />
+
+              <div class="grid sm:grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-xs font-semibold mb-1.5">Mata Pelajaran</label>
+                  <input id="att-subject" type="text" required placeholder="Contoh: ASJ / Praktikum Server" class="w-full px-3.5 py-2.5 text-sm rounded-xl" />
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold mb-1.5">Sesi</label>
+                  <select id="att-session" onchange="toggleCustomSessionInput(); renderAttendanceSessionRoster();" class="w-full px-3.5 py-2.5 text-sm rounded-xl">
+                    <option value="Sesi 1">Sesi 1</option>
+                    <option value="Sesi 2">Sesi 2</option>
+                    <option value="Sesi 3">Sesi 3</option>
+                    <option value="Sesi 4">Sesi 4</option>
+                    <option value="CUSTOM">Sesi Kustom...</option>
+                  </select>
+                </div>
               </div>
-              <div>
-                <label class="block text-xs font-semibold mb-1.5">Status Kehadiran</label>
-                <select id="att-status" class="w-full px-3.5 py-2.5 text-sm rounded-xl">
-                  <option value="Hadir">Hadir</option>
-                  <option value="Izin">Izin</option>
-                  <option value="Sakit">Sakit</option>
-                </select>
+
+              <div id="att-custom-session-wrap" class="hidden">
+                <label class="block text-xs font-semibold mb-1.5">Nama / Label Sesi Kustom</label>
+                <input id="att-session-custom" type="text" placeholder="Contoh: Sesi Praktikum Pagi / Sesi Remedial" class="w-full px-3.5 py-2.5 text-sm rounded-xl" />
               </div>
-              <div>
-                <label class="block text-xs font-semibold mb-1.5">Keterangan (Opsional)</label>
-                <input id="att-note" type="text" placeholder="Contoh: Hadir di Lab TKJ / Izin kegiatan sekolah" class="w-full px-3.5 py-2.5 text-sm rounded-xl" />
+
+              <div class="pt-1">
+                <div class="flex items-center justify-between gap-2 mb-2">
+                  <label class="block text-xs font-semibold">Daftar Siswa (<span id="att-roster-class-label">XII-1</span>)</label>
+                  <button type="button" onclick="markAllAttendanceHadir()" class="px-3 py-1 rounded-full liquid-surface text-[11px] font-semibold hover:bg-white/15 transition-colors">
+                    Semua Hadir
+                  </button>
+                </div>
+                <div id="att-student-roster" class="space-y-2.5 max-h-80 overflow-y-auto pr-1"></div>
               </div>
+
               <button type="submit" id="att-submit-btn" class="liquid-cta-primary w-full py-3 rounded-full text-xs font-bold transition-all">
-                Catat Presensi
+                Simpan Presensi Sesi
               </button>
             </form>
           </div>
         </div>
 
+        <!-- KOLOM REKAP & RIWAYAT PER SESI -->
         <div class="lg:col-span-7">
           <div class="liquid-glass rounded-3xl p-6 sm:p-8 shadow-xl">
-            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
-              <div>
-                <h2 class="font-display font-bold text-lg">Riwayat &amp; Rekap Presensi</h2>
-                <p class="text-xs opacity-65">Data kehadiran tercatat di portal.</p>
+            <div class="flex flex-col gap-3 mb-5">
+              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <h2 class="font-display font-bold text-lg">Rekap &amp; Riwayat per Sesi</h2>
+                  <p class="text-xs opacity-65">Pantau kehadiran per kelas, sesi, dan guru yang mengabsen.</p>
+                </div>
+                <label id="att-only-mine-wrap" class="hidden inline-flex items-center gap-2 text-xs font-semibold cursor-pointer liquid-surface px-3 py-1.5 rounded-full">
+                  <input id="att-filter-mine" type="checkbox" onchange="renderAttendanceView()" class="rounded" />
+                  <span>Sesi Saya</span>
+                </label>
               </div>
-              <select id="att-filter-class" onchange="renderAttendanceView()" class="px-3 py-1.5 text-xs rounded-xl">
-                <option value="ALL">Semua Kelas</option>
-                <option value="X-1">X-1</option>
-                <option value="XI-1">XI-1</option>
-                <option value="XI-4">XI-4</option>
-                <option value="XII-1">XII-1</option>
-                <option value="XII-4">XII-4</option>
-              </select>
+
+              <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                <select id="att-filter-class" onchange="renderAttendanceView()" class="px-3 py-2 text-xs rounded-xl">
+                  <option value="ALL">Semua Kelas</option>
+                  <option value="X-1">X-1</option>
+                  <option value="XI-1">XI-1</option>
+                  <option value="XI-4">XI-4</option>
+                  <option value="XII-1">XII-1</option>
+                  <option value="XII-4">XII-4</option>
+                </select>
+
+                <select id="att-filter-session" onchange="renderAttendanceView()" class="px-3 py-2 text-xs rounded-xl">
+                  <option value="ALL">Semua Sesi</option>
+                  <option value="Sesi 1">Sesi 1</option>
+                  <option value="Sesi 2">Sesi 2</option>
+                  <option value="Sesi 3">Sesi 3</option>
+                  <option value="Sesi 4">Sesi 4</option>
+                </select>
+
+                <input id="att-filter-teacher" type="text" oninput="renderAttendanceView()" placeholder="Filter nama guru..." class="col-span-2 sm:col-span-1 px-3 py-2 text-xs rounded-xl" />
+              </div>
             </div>
 
-            <div id="attendance-summary-pills" class="grid grid-cols-3 gap-3 mb-5"></div>
-            <div id="attendance-log-list" class="space-y-3 max-h-[460px] overflow-y-auto pr-1"></div>
+            <div id="attendance-summary-pills" class="grid grid-cols-4 gap-2.5 mb-5"></div>
+            <div id="attendance-log-list" class="space-y-3.5 max-h-[500px] overflow-y-auto pr-1"></div>
           </div>
         </div>
       </div>
