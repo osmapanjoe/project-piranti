@@ -658,6 +658,7 @@ app.post("/api/attendance", async (req, res) => {
 
 
 
+app.get("/api/health", (req, res) => res.status(200).json({ ok: true, service: "pirantireka-api", time: new Date().toISOString() }));
 app.get("/", (req, res) => {
   if (EMBEDDED_INDEX_HTML) {
     return res.status(200).type("html").send(EMBEDDED_INDEX_HTML);
