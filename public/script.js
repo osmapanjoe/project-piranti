@@ -928,6 +928,39 @@ async function loadStudentsForAttendance() {
   } catch (_) {
     // Biarkan kosong jika gagal memuat data siswa dari database
   }
+  populateAttendanceClassOptions();
+}
+
+
+function populateAttendanceClassOptions() {
+  const selectEl = document.getElementById('att-class');
+  if (!selectEl) return;
+
+  const prevValue = selectEl.value || '12-1';
+  const classSet = new Set(["10-1","X-1","10-2","X-2","10-3","X-3","10-4","X-4","10-5","X-5","10-6","X-6","10-7","X-7","10-8","X-8","10-9","X-9","10-10","X-10","11-1","XI-1","11-2","XI-2","11-3","XI-3","11-4","XI-4","11-5","XI-5","11-6","XI-6","11-7","XI-7","11-8","XI-8","11-9","XI-9","12-1","XII-1","12-2","XII-2","12-3","XII-3","12-4","XII-4","12-5","XII-5","12-6","XII-6","12-7","XII-7","12-8","XII-8","12-9","XII-9"]);
+
+  attendanceStudentsCache.forEach((u) => {
+    const cls = String(u.info || '').trim();
+    if (cls) classSet.add(cls);
+  });
+
+  if (currentUser?.info) {
+    classSet.add(String(currentUser.info).trim());
+  }
+
+  const sortedClasses = Array.from(classSet).sort((a, b) =>
+    a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
+  );
+
+  selectEl.innerHTML = sortedClasses
+    .map((cls) => `<option value="${cls.replace(/"/g, '&quot;')}">${cls}</option>`)
+    .join('');
+
+  if (sortedClasses.includes(prevValue)) {
+    selectEl.value = prevValue;
+  } else if (sortedClasses.includes('12-1')) {
+    selectEl.value = '12-1';
+  }
 }
 
 function getStudentsByClass(className) {
