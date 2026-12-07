@@ -652,6 +652,25 @@ app.post("/api/attendance", async (req, res) => {
 // const attRows = await db.execute('SELECT * FROM attendance');
 // res.json({ config, news, tasks, modules: modRows.rows, attendance: attRows.rows });
 
+
+function sendFrontendIndex(res) {
+  const candidates = [
+    path.join(__dirname, "..", "public", "index.html"),
+    path.join(process.cwd(), "public", "index.html"),
+    path.join(__dirname, "public", "index.html"),
+  ];
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) {
+      return res.sendFile(candidate);
+    }
+  }
+  return res.status(404).send("index.html tidak ditemukan di folder public/");
+}
+
+app.get("/", (req, res) => {
+  return sendFrontendIndex(res);
+});
+
 if (!isVercel) {
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Server PirantiReka berjalan di http://localhost:${PORT}`);
