@@ -1,4 +1,11 @@
-require('dotenv').config();
+import { fileURLToPath as __fileURLToPath } from 'url';
+import { dirname as __dirnameFn } from 'path';
+const __filename = __fileURLToPath(import.meta.url);
+const __dirname = __dirnameFn(__filename);
+
+import { createRequire } from 'module';
+const require = createRequire(import.meta.url);
+import 'dotenv/config';
 const express = require('express');
 const cors = require('cors');
 const multer = require('multer');
@@ -527,10 +534,136 @@ app.put('/api/tasks/:taskId/grade/:studentId', async (req, res) => {
   }
 });
 
+// ==================== TABEL TAMBAHAN (JIKA BELUM ADA) ====================
+// Jalankan saat inisialisasi DB bersama tabel tasks, users, news, config, submissions:
+(async () => {
+  const __db = typeof db !== "undefined" ? db : (typeof db !== "undefined" ? db : null);
+  if (__db && typeof __db.execute === "function") {
+    try {
+      await __db.execute(`CREATE TABLE IF NOT EXISTS modules (id TEXT PRIMARY KEY, title TEXT NOT NULL, subject TEXT NOT NULL, targetClass TEXT NOT NULL, description TEXT NOT NULL, fileName TEXT, fileUrl TEXT, link TEXT, authorId TEXT, authorName TEXT, createdAt TEXT NOT NULL)`);
+      await __db.execute(`CREATE TABLE IF NOT EXISTS attendance (id TEXT PRIMARY KEY, date TEXT NOT NULL, subject TEXT NOT NULL, status TEXT NOT NULL, note TEXT, userId TEXT NOT NULL, userName TEXT NOT NULL, userClass TEXT NOT NULL, userRole TEXT, recordedAt TEXT)`);
+    } catch (e) {
+      console.error("Init tabel modul/presensi:", e.message);
+    }
+  }
+})();
+// Jika tabel tasks sudah ada sebelumnya, tambahkan kolom authorId & authorName bila belum ada:
+// ALTER TABLE tasks ADD COLUMN authorId TEXT;
+// ALTER TABLE tasks ADD COLUMN authorName TEXT;
+
+// ==================== ENDPOINT MODUL & PRESENSI ====================
+app.post('/api/modules', upload.single('moduleFile'), async (req, res) => {
+  try {
+    const {
+      id,
+      title,
+      subject,
+      targetClass,
+      description,
+      link,
+      authorId,
+      authorName,
+      createdAt,
+    } = req.body;
+
+    const modId = id || `mod-${Date.now()}`;
+    const fileName = req.file ? req.file.originalname : req.body.fileName || '';
+    const fileUrl = req.file ? `/uploads/${req.file.filename}` : req.body.fileUrl || '';
+    const dateStr =
+      createdAt ||
+      new Date().toLocaleDateString('id-ID', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+      });
+
+    await db.execute({
+      sql: `INSERT INTO modules (id, title, subject, targetClass, description, fileName, fileUrl, link, authorId, authorName, createdAt)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      args: [
+        modId,
+        title,
+        subject,
+        targetClass || 'Semua Kelas',
+        description,
+        fileName,
+        fileUrl,
+        link || '',
+        authorId || '',
+        authorName || 'Guru TKJ',
+        dateStr,
+      ],
+    });
+
+    res.json({ success: true, id: modId });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+app.delete('/api/modules/:id', async (req, res) => {
+  try {
+    await db.execute({
+      sql: 'DELETE FROM modules WHERE id = ?',
+      args: [req.params.id],
+    });
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+app.post('/api/attendance', async (req, res) => {
+  try {
+    const {
+      id,
+      date,
+      subject,
+      status,
+      note,
+      userId,
+      userName,
+      userClass,
+      userRole,
+      recordedAt,
+    } = req.body;
+
+    const attId = id || `att-${Date.now()}`;
+    const timeStr =
+      recordedAt ||
+      new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WIB';
+
+    await db.execute({
+      sql: `INSERT INTO attendance (id, date, subject, status, note, userId, userName, userClass, userRole, recordedAt)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      args: [
+        attId,
+        date,
+        subject,
+        status,
+        note || '',
+        userId,
+        userName,
+        userClass,
+        userRole || 'siswa',
+        timeStr,
+      ],
+    });
+
+    res.json({ success: true, id: attId });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+// Sertakan `modules` dan `attendance` di dalam respons `/api/bootstrap`:
+// const modRows = await db.execute('SELECT * FROM modules');
+// const attRows = await db.execute('SELECT * FROM attendance');
+// res.json({ config, news, tasks, modules: modRows.rows, attendance: attRows.rows });
+
 if (!isVercel) {
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Server PirantiReka berjalan di http://localhost:${PORT}`);
   });
 }
-
-module.exports = app;
+export default app;

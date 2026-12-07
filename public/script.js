@@ -1,4 +1,6 @@
 const KEY_USER = 'pirantireka_session_user';
+const KEY_MODULES = 'pirantireka_modules_v1';
+const KEY_ATTENDANCE = 'pirantireka_attendance_v1';
 
 let siteConfig = {
   portalName: 'PirantiReka',
@@ -8,10 +10,58 @@ let siteConfig = {
 };
 let newsList = [];
 let tasks = [];
+let modulesList = loadLocalJson(KEY_MODULES, [
+  {
+    id: 'mod-1',
+    title: 'Modul Praktikum VLAN & Inter-VLAN Routing',
+    subject: 'Administrasi Infrastruktur Jaringan',
+    targetClass: 'Semua Kelas',
+    description: 'Panduan langkah konfigurasi trunking, access port, dan router-on-a-stick pada Cisco Packet Tracer.',
+    fileName: 'Modul-VLAN-InterVLAN.pdf',
+    fileUrl: '',
+    link: '',
+    authorId: '1988041201',
+    authorName: 'Guru Produktif TKJ',
+    createdAt: '05 Des 2026',
+  },
+]);
+let attendanceLogs = loadLocalJson(KEY_ATTENDANCE, []);
+
 let currentUser = JSON.parse(localStorage.getItem(KEY_USER)) || null;
 let selectedTaskId = null;
 let currentView = 'home';
 let currentEditingImage = '';
+
+function loadLocalJson(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch (_) {
+    return fallback;
+  }
+}
+
+function saveLocalJson(key, value) {
+  localStorage.setItem(key, JSON.stringify(value));
+}
+
+function normalizeTaskOwner(task) {
+  return {
+    ...task,
+    authorId: task.authorId || task.teacherId || task.createdById || null,
+    authorName: task.authorName || task.teacherName || task.createdByName || 'Guru TKJ',
+  };
+}
+
+function isTaskOwnedByTeacher(task, teacherUser) {
+  if (!teacherUser || teacherUser.role !== 'guru') return false;
+  const ownerId = task.authorId || task.teacherId || task.createdById;
+  if (!ownerId) {
+    // Tugas lama yang belum memiliki penanda pembuat tetap dapat diakses guru aktif
+    return true;
+  }
+  return String(ownerId) === String(teacherUser.id);
+}
 
 // ==================== FORMAT TANGGAL DEADLINE KALENDER ====================
 function formatDeadlineDate(rawValue) {
@@ -36,8 +86,17 @@ async function syncFromServer() {
     const res = await fetch('/api/bootstrap');
     const data = await res.json();
     siteConfig = data.config;
-    newsList = data.news;
-    tasks = data.tasks;
+    newsList = data.news || [];
+    tasks = (data.tasks || []).map(normalizeTaskOwner);
+
+    if (Array.isArray(data.modules) && data.modules.length > 0) {
+      modulesList = data.modules;
+      saveLocalJson(KEY_MODULES, modulesList);
+    }
+    if (Array.isArray(data.attendance) && data.attendance.length > 0) {
+      attendanceLogs = data.attendance;
+      saveLocalJson(KEY_ATTENDANCE, attendanceLogs);
+    }
 
     if (!selectedTaskId && tasks.length > 0) {
       selectedTaskId = tasks[0].id;
@@ -48,11 +107,18 @@ async function syncFromServer() {
     updateBadges();
 
     if (currentView === 'tasks') renderStudentTasksView();
+    if (currentView === 'attendance') renderAttendanceView();
     if (currentView === 'teacher') renderTeacherView();
     if (currentView === 'admin') renderAdminView();
   } catch (err) {
     console.error('Gagal terhubung ke server:', err);
-    showToast('Gagal terhubung ke server backend.');
+    if (!selectedTaskId && tasks.length > 0) {
+      selectedTaskId = tasks[0].id;
+    }
+    applySiteConfig();
+    renderPublicNews();
+    updateBadges();
+    showToast('Mode lokal aktif (server backend tidak merespons).');
   }
 }
 
@@ -81,7 +147,6 @@ function applySiteConfig() {
     brandTitleEl.textContent = siteConfig.portalName;
   }
 
-  document.getElementById('brand-initial').textContent = siteConfig.portalName.charAt(0).toUpperCase();
   document.getElementById('hero-school-badge').innerHTML = `<span class="w-2 h-2 rounded-full bg-[#6C151E] dark:bg-[#F5DABF]"></span>${siteConfig.schoolName}`;
   document.getElementById('admin-announcement-bar').textContent = siteConfig.announcement;
 
@@ -139,14 +204,14 @@ function renderPublicNews() {
   if (!grid) return;
 
   if (newsList.length === 0) {
-    grid.innerHTML = `<div class="md:col-span-3 p-8 rounded-3xl bg-[#F5DABF]/55 dark:bg-[#0F3D3A] border border-[#0F3D3A]/15 dark:border-[#F5DABF]/15 text-center text-sm text-[#0F3D3A]/70 dark:text-[#F5DABF]/70">Belum ada berita yang diterbitkan oleh Admin.</div>`;
+    grid.innerHTML = `<div class="liquid-glass-card md:col-span-3 p-8 rounded-3xl text-center text-sm text-[#0F3D3A]/70 dark:text-[#F5DABF]/70">Belum ada berita yang diterbitkan oleh Admin.</div>`;
     return;
   }
 
   grid.innerHTML = newsList
     .map(
       (item) => `
-      <article class="flex flex-col justify-between rounded-3xl bg-[#F5DABF]/55 dark:bg-[#0F3D3A] border border-[#0F3D3A]/15 dark:border-[#F5DABF]/15 hover:border-[#6C151E] dark:hover:border-[#F5DABF]/45 transition-all overflow-hidden group">
+      <article class="liquid-glass-card flex flex-col justify-between rounded-3xl transition-all overflow-hidden group">
         <div>
           ${
             item.image
@@ -244,7 +309,7 @@ function navigateTo(view, sectionId = null) {
   }
 
   currentView = view;
-  ['view-home', 'view-tasks', 'view-teacher', 'view-admin'].forEach((v) =>
+  ['view-home', 'view-tasks', 'view-attendance', 'view-teacher', 'view-admin'].forEach((v) =>
     document.getElementById(v).classList.add('hidden')
   );
 
@@ -253,6 +318,11 @@ function navigateTo(view, sectionId = null) {
     setActiveNav('tugas');
     window.scrollTo({ top: 0, behavior: 'smooth' });
     renderStudentTasksView();
+  } else if (view === 'attendance') {
+    document.getElementById('view-attendance').classList.remove('hidden');
+    setActiveNav('presensi');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    renderAttendanceView();
   } else if (view === 'teacher') {
     document.getElementById('view-teacher').classList.remove('hidden');
     setActiveNav('teacher');
@@ -356,8 +426,8 @@ function switchLoginRole(role) {
     const tab = document.getElementById(`role-tab-${r}`);
     tab.className =
       r === role
-        ? 'py-2 text-xs font-bold rounded-lg bg-[#6C151E] text-[#F5DABF] shadow-xs transition-colors'
-        : 'py-2 text-xs font-bold rounded-lg text-[#0F3D3A]/70 dark:text-[#F5DABF]/70 transition-colors';
+        ? 'py-2 text-xs font-bold rounded-xl bg-[#6C151E] text-[#F5DABF] shadow-sm transition-colors'
+        : 'py-2 text-xs font-bold rounded-xl text-[#0F3D3A]/75 dark:text-[#F5DABF]/75 transition-colors';
   });
 
   const labelId = document.getElementById('label-login-id');
@@ -402,17 +472,17 @@ document.getElementById('login-form').addEventListener('submit', async (e) => {
       return;
     }
 
-  currentUser = data.user;
-  localStorage.setItem(KEY_USER, JSON.stringify(currentUser));
-  closeLoginModal();
-  renderAuthUI();
-  updateBadges();
+    currentUser = data.user;
+    localStorage.setItem(KEY_USER, JSON.stringify(currentUser));
+    closeLoginModal();
+    renderAuthUI();
+    updateBadges();
 
-  if (role === 'guru') navigateTo('teacher');
-  else if (role === 'admin') navigateTo('admin');
-  else navigateTo('tasks');
+    if (role === 'guru') navigateTo('teacher');
+    else if (role === 'admin') navigateTo('admin');
+    else navigateTo('tasks');
 
-  showToast(`Selamat datang, ${currentUser.name}!`);
+    showToast(`Selamat datang, ${currentUser.name}!`);
   } catch (err) {
     showToast(`Gagal menghubungi server: ${err.message || 'koneksi terputus'}`);
   }
@@ -443,7 +513,6 @@ function renderAuthUI() {
   const homeNewsBtn = document.getElementById('home-manage-news-btn');
   if (homeNewsBtn) homeNewsBtn.classList.toggle('hidden', !isAdmin);
 
-  // Ucapan Selamat Datang di Beranda
   const welcomeBanner = document.getElementById('welcome-user-banner');
   if (welcomeBanner) {
     if (currentUser) {
@@ -470,7 +539,7 @@ function renderAuthUI() {
     const initials = currentUser.name.split(' ').slice(0, 2).map((n) => n[0]).join('').toUpperCase();
     desktopAuth.innerHTML = `
       <div class="relative group">
-        <button type="button" class="flex items-center gap-2.5 pl-1.5 pr-3 py-1 rounded-full border border-[#0F3D3A]/20 dark:border-[#F5DABF]/20 bg-[#F5DABF] dark:bg-[#0F3D3A]">
+        <button type="button" class="liquid-surface flex items-center gap-2.5 pl-1.5 pr-3 py-1 rounded-full">
           <span class="w-7 h-7 rounded-full bg-[#6C151E] text-[#F5DABF] text-xs font-bold flex items-center justify-center">${initials}</span>
           <div class="text-left hidden lg:block">
             <p class="text-xs font-semibold text-[#0F3D3A] dark:text-[#F5DABF] leading-none">${currentUser.name.split(' ')[0]}</p>
@@ -478,8 +547,8 @@ function renderAuthUI() {
           </div>
         </button>
         <div class="dropdown-menu absolute right-0 top-full pt-2 w-56 z-50">
-          <div class="bg-[#FBF2E8] dark:bg-[#0F3D3A] rounded-2xl shadow-2xl border border-[#0F3D3A]/20 dark:border-[#F5DABF]/15 p-2">
-            <div class="px-3 py-2 border-b border-[#0F3D3A]/15 dark:border-[#F5DABF]/10 mb-1">
+          <div class="liquid-glass rounded-2xl shadow-2xl p-2">
+            <div class="px-3 py-2 border-b border-[#0F3D3A]/15 dark:border-[#F5DABF]/15 mb-1">
               <p class="text-xs font-bold text-[#0F3D3A] dark:text-[#F5DABF] truncate">${currentUser.name}</p>
               <p class="text-[11px] font-mono text-[#0F3D3A]/65 dark:text-[#F5DABF]/65 uppercase">${currentUser.role} • ${currentUser.info}</p>
             </div>
@@ -505,17 +574,22 @@ function renderAuthUI() {
   }
 }
 
-// ==================== VIEW SISWA: PENGUMPULAN TUGAS ====================
+// ==================== VIEW SISWA: PENGUMPULAN TUGAS & MODUL ====================
 function getVisibleTasksForStudent() {
   if (!currentUser || currentUser.role !== 'siswa') return tasks;
-  return tasks.filter((t) => t.targetClass === 'Semua Kelas' || t.targetClass === currentUser.info);
+  return tasks.filter(
+    (t) =>
+      t.targetClass === 'Semua Kelas' ||
+      t.targetClass === currentUser.info ||
+      t.targetClass === currentUser.session
+  );
 }
 
 function updateBadges() {
   const visibleTasks = getVisibleTasksForStudent();
   const pendingCount =
     currentUser?.role === 'siswa'
-      ? visibleTasks.filter((t) => !t.submissions.some((s) => s.studentId === currentUser.id)).length
+      ? visibleTasks.filter((t) => !(t.submissions || []).some((s) => s.studentId === currentUser.id)).length
       : tasks.length;
 
   document.getElementById('desktop-task-badge').textContent = pendingCount;
@@ -540,7 +614,7 @@ function renderStudentTasksView() {
   if (headingEl) {
     headingEl.innerHTML = currentUser
       ? `Selamat datang, <span class="text-[#6C151E] dark:text-[#E89B93]">${currentUser.name}</span>!`
-      : 'Pengumpulan Tugas TKJ';
+      : 'Tugas & Modul TKJ';
   }
 
   document.getElementById('student-task-subtitle').textContent = isStudent
@@ -549,96 +623,153 @@ function renderStudentTasksView() {
 
   const listContainer = document.getElementById('task-list-container');
   if (visibleTasks.length === 0) {
-    listContainer.innerHTML = `<div class="p-6 rounded-3xl bg-[#F5DABF]/55 dark:bg-[#0F3D3A] border border-[#0F3D3A]/15 dark:border-[#F5DABF]/15 text-sm">Belum ada tugas untuk kelas Anda.</div>`;
+    listContainer.innerHTML = `<div class="liquid-glass-card p-6 rounded-3xl text-sm">Belum ada tugas untuk kelas Anda.</div>`;
     document.getElementById('task-detail-card').innerHTML = '';
+  } else {
+    listContainer.innerHTML = visibleTasks
+      .map((task) => {
+        const subs = task.submissions || [];
+        const mySub = isStudent ? subs.find((s) => s.studentId === currentUser.id) : null;
+        const isSelected = task.id === selectedTaskId;
+        return `
+          <button type="button" onclick="selectTask('${task.id}')" class="w-full text-left p-5 rounded-2xl border transition-all ${
+          isSelected
+            ? 'liquid-glass border-[#6C151E] dark:border-[#F5DABF] ring-2 ring-[#6C151E]/25 dark:ring-[#F5DABF]/20'
+            : 'liquid-glass-card opacity-90'
+        }">
+            <div class="flex items-center justify-between gap-2 mb-1.5">
+              <span class="text-[11px] font-mono font-semibold text-[#6C151E] dark:text-[#E89B93]">${task.subject} • ${task.targetClass}</span>
+              <span class="px-2.5 py-0.5 rounded-full text-[10px] font-semibold ${
+                mySub
+                  ? 'bg-[#0F3D3A] text-[#F5DABF] dark:bg-[#F5DABF] dark:text-[#0F3D3A]'
+                  : 'bg-[#6C151E] text-[#F5DABF]'
+              }">
+                ${mySub ? (mySub.grade ? `Dinilai: ${mySub.grade}` : 'Terkirim') : 'Belum Dikirim'}
+              </span>
+            </div>
+            <h3 class="font-display font-bold text-sm text-[#0F3D3A] dark:text-[#F5DABF]">${task.title}</h3>
+            <p class="text-[11px] text-[#0F3D3A]/65 dark:text-[#F5DABF]/65 mt-1">Guru: ${task.authorName} • Tenggat: ${task.deadline}</p>
+          </button>
+        `;
+      })
+      .join('');
+
+    const activeTask = visibleTasks.find((t) => t.id === selectedTaskId) || visibleTasks[0];
+    const subs = activeTask.submissions || [];
+    const mySubmission = isStudent ? subs.find((s) => s.studentId === currentUser.id) : null;
+    const detailCard = document.getElementById('task-detail-card');
+
+    if (mySubmission) {
+      detailCard.innerHTML = `
+        <div class="pb-5 mb-5 border-b border-[#0F3D3A]/15 dark:border-[#F5DABF]/15 flex items-start justify-between gap-3">
+          <div>
+            <span class="text-xs font-mono font-semibold text-[#6C151E] dark:text-[#E89B93]">${activeTask.subject} • ${activeTask.authorName}</span>
+            <h2 class="font-display font-bold text-xl text-[#0F3D3A] dark:text-[#F5DABF] mt-0.5">${activeTask.title}</h2>
+          </div>
+          ${
+            mySubmission.grade
+              ? `<span class="px-3.5 py-1.5 rounded-full bg-[#6C151E] text-[#F5DABF] text-xs font-bold shrink-0">Nilai: ${mySubmission.grade}/100</span>`
+              : `<span class="px-3 py-1 rounded-full bg-[#0F3D3A] text-[#F5DABF] dark:bg-[#F5DABF] dark:text-[#0F3D3A] text-xs font-semibold shrink-0">Menunggu Penilaian</span>`
+          }
+        </div>
+        <p class="text-sm text-[#0F3D3A]/80 dark:text-[#F5DABF]/80 mb-6 leading-relaxed">${activeTask.description}</p>
+        <div class="liquid-surface p-5 rounded-2xl space-y-2 mb-5">
+          <p class="text-xs font-mono font-bold uppercase text-[#6C151E] dark:text-[#E89B93]">Jawaban Anda</p>
+          <p class="text-sm font-semibold text-[#0F3D3A] dark:text-[#F5DABF]">
+            Berkas: ${mySubmission.fileUrl ? `<a href="${mySubmission.fileUrl}" target="_blank" class="underline">${mySubmission.fileName}</a>` : mySubmission.fileName}
+          </p>
+          ${mySubmission.link ? `<p class="text-xs text-[#0F3D3A]/75 dark:text-[#F5DABF]/75">Tautan: <a href="${mySubmission.link}" target="_blank" class="underline">${mySubmission.link}</a></p>` : ''}
+          ${mySubmission.note ? `<p class="text-xs text-[#0F3D3A]/75 dark:text-[#F5DABF]/75">Catatan: ${mySubmission.note}</p>` : ''}
+          <p class="text-[11px] font-mono text-[#0F3D3A]/60 dark:text-[#F5DABF]/60">Dikirim pada ${mySubmission.submittedAt}</p>
+        </div>
+        <button type="button" onclick="cancelStudentSubmission('${activeTask.id}')" class="px-4 py-2 rounded-full border border-[#6C151E] text-[#6C151E] dark:border-[#E89B93] dark:text-[#E89B93] text-xs font-semibold hover:bg-[#6C151E] hover:text-[#F5DABF]">
+          Batalkan & Kirim Ulang
+        </button>
+      `;
+    } else {
+      const disabledAttr = !isStudent ? 'disabled' : '';
+      detailCard.innerHTML = `
+        <div class="pb-5 mb-5 border-b border-[#0F3D3A]/15 dark:border-[#F5DABF]/15">
+          <span class="text-xs font-mono font-semibold text-[#6C151E] dark:text-[#E89B93]">${activeTask.subject} • Guru: ${activeTask.authorName} • Target: ${activeTask.targetClass}</span>
+          <h2 class="font-display font-bold text-xl text-[#0F3D3A] dark:text-[#F5DABF] mt-0.5">${activeTask.title}</h2>
+        </div>
+        <p class="text-sm text-[#0F3D3A]/80 dark:text-[#F5DABF]/80 mb-6 leading-relaxed">${activeTask.description}</p>
+        <form onsubmit="handleStudentSubmit(event, '${activeTask.id}')" class="space-y-4 ${!isStudent ? 'opacity-50 pointer-events-none' : ''}">
+          <div>
+            <label class="block text-xs font-semibold text-[#0F3D3A] dark:text-[#F5DABF] mb-1.5">Unggah File Tugas</label>
+            <input id="task-file-input" type="file" ${disabledAttr} class="w-full text-xs text-[#0F3D3A]/70 dark:text-[#F5DABF]/70 file:mr-4 file:py-2.5 file:px-4 file:rounded-full file:border-0 file:text-xs file:font-semibold file:bg-[#6C151E] file:text-[#F5DABF]" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-[#0F3D3A] dark:text-[#F5DABF] mb-1.5">Tautan Google Drive / GitHub (Opsional)</label>
+            <input id="task-link-input" type="url" ${disabledAttr} placeholder="https://..." class="w-full px-3.5 py-2.5 text-sm rounded-xl" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-[#0F3D3A] dark:text-[#F5DABF] mb-1.5">Catatan untuk Guru</label>
+            <textarea id="task-note-input" rows="2" ${disabledAttr} placeholder="Catatan singkat..." class="w-full px-3.5 py-2.5 text-sm rounded-xl"></textarea>
+          </div>
+          <button type="submit" ${disabledAttr} class="px-6 py-3 rounded-full bg-[#6C151E] hover:bg-[#8A1C28] text-[#F5DABF] text-xs font-bold shadow-md">
+            Kirim Jawaban ke Server
+          </button>
+        </form>
+      `;
+    }
+  }
+
+  renderStudentModulesGrid();
+}
+
+function renderStudentModulesGrid() {
+  const grid = document.getElementById('student-modules-grid');
+  if (!grid) return;
+
+  const visibleModules =
+    currentUser?.role === 'siswa'
+      ? modulesList.filter(
+          (m) =>
+            m.targetClass === 'Semua Kelas' ||
+            m.targetClass === currentUser.info ||
+            m.targetClass === currentUser.session
+        )
+      : modulesList;
+
+  if (visibleModules.length === 0) {
+    grid.innerHTML = `<div class="liquid-glass-card col-span-full p-6 rounded-3xl text-sm text-[#0F3D3A]/70 dark:text-[#F5DABF]/70">Belum ada modul pembelajaran yang diunggah.</div>`;
     return;
   }
 
-  listContainer.innerHTML = visibleTasks
-    .map((task) => {
-      const mySub = isStudent ? task.submissions.find((s) => s.studentId === currentUser.id) : null;
-      const isSelected = task.id === selectedTaskId;
-      return `
-        <button type="button" onclick="selectTask('${task.id}')" class="w-full text-left p-5 rounded-2xl border transition-all ${
-        isSelected
-          ? 'bg-[#F5DABF] dark:bg-[#0F3D3A] border-[#6C151E] dark:border-[#F5DABF] ring-2 ring-[#6C151E]/25 dark:ring-[#F5DABF]/20'
-          : 'bg-[#F5DABF]/45 dark:bg-[#0F3D3A]/60 border-[#0F3D3A]/15 dark:border-[#F5DABF]/10 hover:border-[#6C151E]/60'
-      }">
-          <div class="flex items-center justify-between gap-2 mb-1.5">
-            <span class="text-[11px] font-mono font-semibold text-[#6C151E] dark:text-[#E89B93]">${task.subject} • ${task.targetClass}</span>
-            <span class="px-2.5 py-0.5 rounded-full text-[10px] font-semibold ${
-              mySub
-                ? 'bg-[#0F3D3A] text-[#F5DABF] dark:bg-[#F5DABF] dark:text-[#0F3D3A]'
-                : 'bg-[#6C151E] text-[#F5DABF]'
-            }">
-              ${mySub ? (mySub.grade ? `Dinilai: ${mySub.grade}` : 'Terkirim') : 'Belum Dikirim'}
-            </span>
+  grid.innerHTML = visibleModules
+    .map(
+      (mod) => `
+      <div class="liquid-glass-card p-6 rounded-3xl flex flex-col justify-between gap-4">
+        <div>
+          <div class="flex items-center justify-between gap-2 mb-2">
+            <span class="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[#6C151E] text-[#F5DABF]">${mod.subject}</span>
+            <span class="text-[11px] font-mono text-[#0F3D3A]/60 dark:text-[#F5DABF]/60">${mod.targetClass}</span>
           </div>
-          <h3 class="font-display font-bold text-sm text-[#0F3D3A] dark:text-[#F5DABF]">${task.title}</h3>
-          <p class="text-xs text-[#0F3D3A]/65 dark:text-[#F5DABF]/65 mt-1">Tenggat: ${task.deadline}</p>
-        </button>
-      `;
-    })
+          <h3 class="font-display font-bold text-base text-[#0F3D3A] dark:text-[#F5DABF] mb-1.5">${mod.title}</h3>
+          <p class="text-xs text-[#0F3D3A]/75 dark:text-[#F5DABF]/75 leading-relaxed">${mod.description}</p>
+        </div>
+        <div class="pt-3 border-t border-[#0F3D3A]/10 dark:border-[#F5DABF]/10 flex items-center justify-between gap-2">
+          <span class="text-[11px] text-[#0F3D3A]/65 dark:text-[#F5DABF]/65 truncate">Oleh ${mod.authorName}</span>
+          <div class="flex items-center gap-2 shrink-0">
+            ${
+              mod.fileUrl
+                ? `<a href="${mod.fileUrl}" target="_blank" download="${mod.fileName}" class="px-3 py-1.5 rounded-full bg-[#6C151E] text-[#F5DABF] text-[11px] font-bold">Unduh</a>`
+                : mod.fileName
+                ? `<span class="px-2.5 py-1 rounded-full liquid-surface text-[10px] font-mono">${mod.fileName}</span>`
+                : ''
+            }
+            ${
+              mod.link
+                ? `<a href="${mod.link}" target="_blank" class="px-3 py-1.5 rounded-full liquid-surface text-[11px] font-bold">Buka Link</a>`
+                : ''
+            }
+          </div>
+        </div>
+      </div>
+    `
+    )
     .join('');
-
-  const activeTask = visibleTasks.find((t) => t.id === selectedTaskId) || visibleTasks[0];
-  const mySubmission = isStudent ? activeTask.submissions.find((s) => s.studentId === currentUser.id) : null;
-  const detailCard = document.getElementById('task-detail-card');
-
-  if (mySubmission) {
-    detailCard.innerHTML = `
-      <div class="pb-5 mb-5 border-b border-[#0F3D3A]/15 dark:border-[#F5DABF]/10 flex items-start justify-between gap-3">
-        <div>
-          <span class="text-xs font-mono font-semibold text-[#6C151E] dark:text-[#E89B93]">${activeTask.subject}</span>
-          <h2 class="font-display font-bold text-xl text-[#0F3D3A] dark:text-[#F5DABF] mt-0.5">${activeTask.title}</h2>
-        </div>
-        ${
-          mySubmission.grade
-            ? `<span class="px-3.5 py-1.5 rounded-full bg-[#6C151E] text-[#F5DABF] text-xs font-bold shrink-0">Nilai: ${mySubmission.grade}/100</span>`
-            : `<span class="px-3 py-1 rounded-full bg-[#0F3D3A] text-[#F5DABF] dark:bg-[#F5DABF] dark:text-[#0F3D3A] text-xs font-semibold shrink-0">Menunggu Penilaian</span>`
-        }
-      </div>
-      <p class="text-sm text-[#0F3D3A]/80 dark:text-[#F5DABF]/80 mb-6 leading-relaxed">${activeTask.description}</p>
-      <div class="p-5 rounded-2xl bg-[#FBF2E8] dark:bg-[#081D1B]/75 border border-[#0F3D3A]/15 dark:border-[#F5DABF]/15 space-y-2 mb-5">
-        <p class="text-xs font-mono font-bold uppercase text-[#6C151E] dark:text-[#E89B93]">Jawaban Anda</p>
-        <p class="text-sm font-semibold text-[#0F3D3A] dark:text-[#F5DABF]">
-          Berkas: ${mySubmission.fileUrl ? `<a href="${mySubmission.fileUrl}" target="_blank" class="underline">${mySubmission.fileName}</a>` : mySubmission.fileName}
-        </p>
-        ${mySubmission.link ? `<p class="text-xs text-[#0F3D3A]/75 dark:text-[#F5DABF]/75">Tautan: <a href="${mySubmission.link}" target="_blank" class="underline">${mySubmission.link}</a></p>` : ''}
-        ${mySubmission.note ? `<p class="text-xs text-[#0F3D3A]/75 dark:text-[#F5DABF]/75">Catatan: ${mySubmission.note}</p>` : ''}
-        <p class="text-[11px] font-mono text-[#0F3D3A]/60 dark:text-[#F5DABF]/60">Dikirim pada ${mySubmission.submittedAt}</p>
-      </div>
-      <button type="button" onclick="cancelStudentSubmission('${activeTask.id}')" class="px-4 py-2 rounded-full border border-[#6C151E] text-[#6C151E] dark:border-[#E89B93] dark:text-[#E89B93] text-xs font-semibold hover:bg-[#6C151E] hover:text-[#F5DABF]">
-        Batalkan & Kirim Ulang
-      </button>
-    `;
-  } else {
-    const disabledAttr = !isStudent ? 'disabled' : '';
-    detailCard.innerHTML = `
-      <div class="pb-5 mb-5 border-b border-[#0F3D3A]/15 dark:border-[#F5DABF]/10">
-        <span class="text-xs font-mono font-semibold text-[#6C151E] dark:text-[#E89B93]">${activeTask.subject} • Target: ${activeTask.targetClass}</span>
-        <h2 class="font-display font-bold text-xl text-[#0F3D3A] dark:text-[#F5DABF] mt-0.5">${activeTask.title}</h2>
-      </div>
-      <p class="text-sm text-[#0F3D3A]/80 dark:text-[#F5DABF]/80 mb-6 leading-relaxed">${activeTask.description}</p>
-      <form onsubmit="handleStudentSubmit(event, '${activeTask.id}')" class="space-y-4 ${!isStudent ? 'opacity-50 pointer-events-none' : ''}">
-        <div>
-          <label class="block text-xs font-semibold text-[#0F3D3A] dark:text-[#F5DABF] mb-1.5">Unggah File Tugas</label>
-          <input id="task-file-input" type="file" ${disabledAttr} class="w-full text-xs text-[#0F3D3A]/70 dark:text-[#F5DABF]/70 file:mr-4 file:py-2.5 file:px-4 file:rounded-full file:border-0 file:text-xs file:font-semibold file:bg-[#6C151E] file:text-[#F5DABF]" />
-        </div>
-        <div>
-          <label class="block text-xs font-semibold text-[#0F3D3A] dark:text-[#F5DABF] mb-1.5">Tautan Google Drive / GitHub (Opsional)</label>
-          <input id="task-link-input" type="url" ${disabledAttr} placeholder="https://..." class="w-full px-3.5 py-2.5 text-sm rounded-xl" />
-        </div>
-        <div>
-          <label class="block text-xs font-semibold text-[#0F3D3A] dark:text-[#F5DABF] mb-1.5">Catatan untuk Guru</label>
-          <textarea id="task-note-input" rows="2" ${disabledAttr} placeholder="Catatan singkat..." class="w-full px-3.5 py-2.5 text-sm rounded-xl"></textarea>
-        </div>
-        <button type="submit" ${disabledAttr} class="px-6 py-3 rounded-full bg-[#6C151E] hover:bg-[#8A1C28] text-[#F5DABF] text-xs font-bold shadow-md">
-          Kirim Jawaban ke Server
-        </button>
-      </form>
-    `;
-  }
 }
 
 async function handleStudentSubmit(e, taskId) {
@@ -664,19 +795,166 @@ async function handleStudentSubmit(e, taskId) {
     formData.append('taskFile', fileInput.files[0]);
   }
 
-  await fetch(`/api/tasks/${taskId}/submit`, { method: 'POST', body: formData });
-  await syncFromServer();
-  showToast('Jawaban tugas berhasil dikirim ke server!');
+  try {
+    await fetch(`/api/tasks/${taskId}/submit`, { method: 'POST', body: formData });
+    await syncFromServer();
+    showToast('Jawaban tugas berhasil dikirim ke server!');
+  } catch (_) {
+    const fileObj = fileInput.files?.[0];
+    const fileUrl = fileObj ? URL.createObjectURL(fileObj) : '';
+    const fileName = fileObj ? fileObj.name : 'Tautan Proyek';
+    tasks = tasks.map((t) => {
+      if (t.id !== taskId) return t;
+      const filtered = (t.submissions || []).filter((s) => s.studentId !== currentUser.id);
+      return {
+        ...t,
+        submissions: [
+          ...filtered,
+          {
+            studentId: currentUser.id,
+            studentName: currentUser.name,
+            studentClass: currentUser.info,
+            fileName,
+            fileUrl,
+            link: linkVal,
+            note: noteVal,
+            submittedAt: new Date().toLocaleString('id-ID'),
+            grade: '',
+          },
+        ],
+      };
+    });
+    renderStudentTasksView();
+    updateBadges();
+    showToast('Jawaban tugas tercatat di sesi lokal!');
+  }
 }
 
 async function cancelStudentSubmission(taskId) {
   if (currentUser?.role !== 'siswa') return;
-  await fetch(`/api/tasks/${taskId}/submit/${currentUser.id}`, { method: 'DELETE' });
-  await syncFromServer();
+  try {
+    await fetch(`/api/tasks/${taskId}/submit/${currentUser.id}`, { method: 'DELETE' });
+    await syncFromServer();
+  } catch (_) {
+    tasks = tasks.map((t) =>
+      t.id === taskId
+        ? { ...t, submissions: (t.submissions || []).filter((s) => s.studentId !== currentUser.id) }
+        : t
+    );
+    renderStudentTasksView();
+    updateBadges();
+  }
   showToast('Pengumpulan dibatalkan.');
 }
 
-// ==================== VIEW GURU: BUAT, IMPORT EXCEL, HAPUS TUGAS & NILAI SISWA ====================
+// ==================== PRESENSI (SISWA & GURU) ====================
+function initAttendanceDefaults() {
+  const dateInput = document.getElementById('att-date');
+  if (dateInput && !dateInput.value) {
+    dateInput.value = new Date().toISOString().split('T')[0];
+  }
+}
+
+document.getElementById('student-attendance-form')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!currentUser) {
+    showToast('Silakan login terlebih dahulu untuk mencatat presensi.');
+    openLoginModal('siswa');
+    return;
+  }
+
+  const record = {
+    id: `att-${Date.now()}`,
+    date: document.getElementById('att-date').value,
+    subject: document.getElementById('att-subject').value.trim(),
+    status: document.getElementById('att-status').value,
+    note: document.getElementById('att-note').value.trim(),
+    userId: currentUser.id,
+    userName: currentUser.name,
+    userClass: currentUser.info,
+    userRole: currentUser.role,
+    recordedAt: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WIB',
+  };
+
+  try {
+    await fetch('/api/attendance', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(record),
+    });
+  } catch (_) {
+    // Fallback ke penyimpanan lokal jika endpoint belum ada
+  }
+
+  attendanceLogs = [record, ...attendanceLogs];
+  saveLocalJson(KEY_ATTENDANCE, attendanceLogs);
+  document.getElementById('att-note').value = '';
+  renderAttendanceView();
+  showToast(`Presensi (${record.status}) berhasil dicatat!`);
+});
+
+function renderAttendanceView() {
+  initAttendanceDefaults();
+  const filterClass = document.getElementById('att-filter-class')?.value || 'ALL';
+  const summaryEl = document.getElementById('attendance-summary-pills');
+  const listEl = document.getElementById('attendance-log-list');
+  if (!summaryEl || !listEl) return;
+
+  const visibleLogs = attendanceLogs.filter((log) => {
+    if (filterClass !== 'ALL' && log.userClass !== filterClass) return false;
+    if (currentUser?.role === 'siswa') {
+      return log.userId === currentUser.id || log.userClass === currentUser.info;
+    }
+    return true;
+  });
+
+  const hadirCount = visibleLogs.filter((l) => l.status === 'Hadir').length;
+  const izinCount = visibleLogs.filter((l) => l.status === 'Izin').length;
+  const sakitCount = visibleLogs.filter((l) => l.status === 'Sakit').length;
+
+  summaryEl.innerHTML = `
+    <div class="liquid-surface p-3.5 rounded-2xl text-center">
+      <p class="text-[11px] font-mono uppercase opacity-70">Hadir</p>
+      <p class="font-display font-extrabold text-xl text-[#0F3D3A] dark:text-[#F5DABF] mt-0.5">${hadirCount}</p>
+    </div>
+    <div class="liquid-surface p-3.5 rounded-2xl text-center">
+      <p class="text-[11px] font-mono uppercase opacity-70">Izin</p>
+      <p class="font-display font-extrabold text-xl text-[#6C151E] dark:text-[#E89B93] mt-0.5">${izinCount}</p>
+    </div>
+    <div class="liquid-surface p-3.5 rounded-2xl text-center">
+      <p class="text-[11px] font-mono uppercase opacity-70">Sakit</p>
+      <p class="font-display font-extrabold text-xl text-[#0F3D3A] dark:text-[#F5DABF] mt-0.5">${sakitCount}</p>
+    </div>
+  `;
+
+  if (visibleLogs.length === 0) {
+    listEl.innerHTML = `<p class="text-xs text-[#0F3D3A]/65 dark:text-[#F5DABF]/65">Belum ada data presensi yang tercatat.</p>`;
+    return;
+  }
+
+  listEl.innerHTML = visibleLogs
+    .map(
+      (log) => `
+      <div class="liquid-surface p-4 rounded-2xl flex items-center justify-between gap-3">
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-center gap-2 mb-0.5">
+            <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+              log.status === 'Hadir'
+                ? 'bg-[#0F3D3A] text-[#F5DABF] dark:bg-[#F5DABF] dark:text-[#0F3D3A]'
+                : 'bg-[#6C151E] text-[#F5DABF]'
+            }">${log.status}</span>
+            <span class="text-[11px] font-mono text-[#0F3D3A]/65 dark:text-[#F5DABF]/65">${log.date} • ${log.recordedAt || ''}</span>
+          </div>
+          <p class="font-display font-bold text-sm text-[#0F3D3A] dark:text-[#F5DABF] truncate">${log.userName} <span class="text-xs font-normal opacity-75">(${log.userClass})</span></p>
+          <p class="text-xs text-[#0F3D3A]/75 dark:text-[#F5DABF]/75 truncate">${log.subject}${log.note ? ` — "${log.note}"` : ''}</p>
+        </div>
+      </div>
+    `
+    )
+    .join('');
+}
+
+// ==================== VIEW GURU: TUGAS PRIBADI, MODUL & PRESENSI ====================
 document.getElementById('teacher-create-task-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   if (currentUser?.role !== 'guru') return;
@@ -690,18 +968,84 @@ document.getElementById('teacher-create-task-form').addEventListener('submit', a
     targetClass: document.getElementById('new-task-class').value,
     deadline: formattedDeadline,
     description: document.getElementById('new-task-desc').value.trim(),
+    authorId: currentUser.id,
+    authorName: currentUser.name,
   };
 
-  await fetch('/api/tasks', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
+  try {
+    await fetch('/api/tasks', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    await syncFromServer();
+  } catch (_) {
+    tasks = [
+      {
+        id: `task-${Date.now()}`,
+        ...payload,
+        submissions: [],
+      },
+      ...tasks,
+    ];
+    renderTeacherView();
+    updateBadges();
+  }
 
   e.target.reset();
-  await syncFromServer();
-  showToast('Tugas baru berhasil diterbitkan ke seluruh siswa!');
+  showToast('Tugas baru berhasil diterbitkan untuk akun Anda!');
 });
+
+document.getElementById('teacher-upload-module-form')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (currentUser?.role !== 'guru') return;
+
+  const fileInput = document.getElementById('new-module-file');
+  const fileObj = fileInput.files?.[0];
+  const linkVal = document.getElementById('new-module-link').value.trim();
+
+  if (!fileObj && !linkVal) {
+    showToast('Pilih file modul atau masukkan tautan materi terlebih dahulu.');
+    return;
+  }
+
+  const newModule = {
+    id: `mod-${Date.now()}`,
+    title: document.getElementById('new-module-title').value.trim(),
+    subject: document.getElementById('new-module-subject').value.trim(),
+    targetClass: document.getElementById('new-module-class').value,
+    description: document.getElementById('new-module-desc').value.trim(),
+    fileName: fileObj ? fileObj.name : '',
+    fileUrl: fileObj ? URL.createObjectURL(fileObj) : '',
+    link: linkVal,
+    authorId: currentUser.id,
+    authorName: currentUser.name,
+    createdAt: new Date().toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' }),
+  };
+
+  try {
+    const fd = new FormData();
+    Object.entries(newModule).forEach(([k, v]) => fd.append(k, v));
+    if (fileObj) fd.append('moduleFile', fileObj);
+    await fetch('/api/modules', { method: 'POST', body: fd });
+  } catch (_) {
+    // Simpan ke lokal jika endpoint belum tersedia
+  }
+
+  modulesList = [newModule, ...modulesList];
+  saveLocalJson(KEY_MODULES, modulesList);
+  e.target.reset();
+  renderTeacherView();
+  showToast('Modul pembelajaran berhasil diunggah!');
+});
+
+function deleteModule(moduleId) {
+  if (currentUser?.role !== 'guru') return;
+  modulesList = modulesList.filter((m) => m.id !== moduleId);
+  saveLocalJson(KEY_MODULES, modulesList);
+  renderTeacherView();
+  showToast('Modul dihapus.');
+}
 
 async function handleBulkImportTasks() {
   if (currentUser?.role !== 'guru') return;
@@ -720,6 +1064,8 @@ async function handleBulkImportTasks() {
         targetClass: parts[2] || 'Semua Kelas',
         deadline: formatDeadlineDate(parts[3]),
         description: parts[4] || 'Kerjakan sesuai instruksi yang diberikan di kelas.',
+        authorId: currentUser.id,
+        authorName: currentUser.name,
       });
     }
   }
@@ -729,57 +1075,100 @@ async function handleBulkImportTasks() {
     return;
   }
 
-  await fetch('/api/tasks/bulk', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ tasks: parsedTasks }),
-  });
+  try {
+    await fetch('/api/tasks/bulk', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tasks: parsedTasks }),
+    });
+    await syncFromServer();
+  } catch (_) {
+    const added = parsedTasks.map((pt, idx) => ({
+      id: `task-bulk-${Date.now()}-${idx}`,
+      ...pt,
+      submissions: [],
+    }));
+    tasks = [...added, ...tasks];
+    renderTeacherView();
+    updateBadges();
+  }
 
   document.getElementById('bulk-tasks-input').value = '';
-  await syncFromServer();
-  showToast(`${parsedTasks.length} tugas berhasil di-import dari Excel!`);
+  showToast(`${parsedTasks.length} tugas berhasil di-import untuk akun Anda!`);
 }
 
 async function deleteTask(taskId) {
   if (currentUser?.role !== 'guru') return;
-  await fetch(`/api/tasks/${taskId}`, { method: 'DELETE' });
-  await syncFromServer();
+  const targetTask = tasks.find((t) => t.id === taskId);
+  if (!targetTask || !isTaskOwnedByTeacher(targetTask, currentUser)) {
+    showToast('Akses ditolak! Tugas ini bukan milik Anda.');
+    return;
+  }
+
+  try {
+    await fetch(`/api/tasks/${taskId}`, { method: 'DELETE' });
+    await syncFromServer();
+  } catch (_) {
+    tasks = tasks.filter((t) => t.id !== taskId);
+    renderTeacherView();
+    updateBadges();
+  }
   showToast('Tugas berhasil dihapus.');
 }
 
 async function gradeSubmission(taskId, studentId) {
+  const targetTask = tasks.find((t) => t.id === taskId);
+  if (!targetTask || !isTaskOwnedByTeacher(targetTask, currentUser)) {
+    showToast('Akses ditolak! Anda hanya bisa menilai tugas milik Anda sendiri.');
+    return;
+  }
+
   const input = document.getElementById(`grade-${taskId}-${studentId}`);
   const gradeVal = input.value.trim();
   if (!gradeVal) return;
 
-  await fetch(`/api/tasks/${taskId}/grade/${studentId}`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ grade: gradeVal }),
-  });
-
-  await syncFromServer();
+  try {
+    await fetch(`/api/tasks/${taskId}/grade/${studentId}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ grade: gradeVal }),
+    });
+    await syncFromServer();
+  } catch (_) {
+    tasks = tasks.map((t) => {
+      if (t.id !== taskId) return t;
+      return {
+        ...t,
+        submissions: (t.submissions || []).map((s) =>
+          s.studentId === studentId ? { ...s, grade: gradeVal } : s
+        ),
+      };
+    });
+    renderTeacherView();
+  }
   showToast(`Nilai ${gradeVal} berhasil disimpan!`);
 }
 
 function renderTeacherView() {
-  // 1. Render Daftar Tugas Aktif (dengan tombol Hapus Tugas)
+  const myTasks = tasks.filter((t) => isTaskOwnedByTeacher(t, currentUser));
+
+  // 1. Daftar Tugas Milik Guru Bersangkutan
   const taskListEl = document.getElementById('teacher-tasks-list');
   if (taskListEl) {
-    if (tasks.length === 0) {
-      taskListEl.innerHTML = `<p class="text-xs text-[#0F3D3A]/65 dark:text-[#F5DABF]/65">Belum ada tugas yang diterbitkan.</p>`;
+    if (myTasks.length === 0) {
+      taskListEl.innerHTML = `<p class="text-xs text-[#0F3D3A]/65 dark:text-[#F5DABF]/65">Belum ada tugas yang Anda terbitkan.</p>`;
     } else {
-      taskListEl.innerHTML = tasks
+      taskListEl.innerHTML = myTasks
         .map(
           (t) => `
-          <div class="p-4 rounded-2xl border border-[#0F3D3A]/15 dark:border-[#F5DABF]/10 bg-[#FBF2E8] dark:bg-[#081D1B]/75 flex items-center justify-between gap-3">
+          <div class="liquid-surface p-4 rounded-2xl flex items-center justify-between gap-3">
             <div class="min-w-0">
               <div class="flex flex-wrap items-center gap-2 mb-0.5">
                 <span class="text-[11px] font-mono font-semibold text-[#6C151E] dark:text-[#E89B93]">${t.subject}</span>
                 <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#0F3D3A] text-[#F5DABF] dark:bg-[#F5DABF] dark:text-[#0F3D3A]">${t.targetClass}</span>
               </div>
               <h4 class="font-display font-bold text-sm text-[#0F3D3A] dark:text-[#F5DABF] truncate">${t.title}</h4>
-              <p class="text-[11px] font-mono text-[#0F3D3A]/65 dark:text-[#F5DABF]/65 mt-0.5">Tenggat: ${t.deadline} • ${t.submissions.length} terkumpul</p>
+              <p class="text-[11px] font-mono text-[#0F3D3A]/65 dark:text-[#F5DABF]/65 mt-0.5">Tenggat: ${t.deadline} • ${(t.submissions || []).length} terkumpul</p>
             </div>
             <button type="button" onclick="deleteTask('${t.id}')" class="px-3.5 py-1.5 rounded-full bg-[#6C151E] hover:bg-[#8A1C28] text-[#F5DABF] text-xs font-semibold shrink-0 transition-colors">
               Hapus
@@ -791,47 +1180,98 @@ function renderTeacherView() {
     }
   }
 
-  // 2. Render Jawaban Siswa yang Masuk
+  // 2. Jawaban Siswa Hanya untuk Tugas Milik Guru Bersangkutan
   const container = document.getElementById('teacher-submissions-list');
-  const allSubmissions = [];
+  const mySubmissions = [];
 
-  tasks.forEach((task) => {
-    task.submissions.forEach((sub) => {
-      allSubmissions.push({ task, sub });
+  myTasks.forEach((task) => {
+    (task.submissions || []).forEach((sub) => {
+      mySubmissions.push({ task, sub });
     });
   });
 
-  if (allSubmissions.length === 0) {
-    container.innerHTML = `<p class="text-sm text-[#0F3D3A]/65 dark:text-[#F5DABF]/65">Belum ada siswa yang mengumpulkan tugas.</p>`;
-    return;
+  if (mySubmissions.length === 0) {
+    container.innerHTML = `<p class="text-sm text-[#0F3D3A]/65 dark:text-[#F5DABF]/65">Belum ada siswa yang mengumpulkan tugas pada tugas Anda.</p>`;
+  } else {
+    container.innerHTML = mySubmissions
+      .map(
+        ({ task, sub }) => `
+        <div class="liquid-surface p-4 rounded-2xl space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <span class="text-[11px] font-mono font-semibold text-[#6C151E] dark:text-[#E89B93]">${task.subject} • ${task.title}</span>
+              <h4 class="font-display font-bold text-sm text-[#0F3D3A] dark:text-[#F5DABF]">${sub.studentName} (${sub.studentClass})</h4>
+            </div>
+            <span class="text-[11px] font-mono text-[#0F3D3A]/60 dark:text-[#F5DABF]/60">${sub.submittedAt}</span>
+          </div>
+          <p class="text-xs text-[#0F3D3A]/85 dark:text-[#F5DABF]/85">
+            Berkas: ${sub.fileUrl ? `<a href="${sub.fileUrl}" target="_blank" class="font-bold underline text-[#6C151E] dark:text-[#E89B93]">Unduh (${sub.fileName})</a>` : `<strong>${sub.fileName}</strong>`}
+            ${sub.link ? `• <a href="${sub.link}" target="_blank" class="text-[#6C151E] dark:text-[#E89B93] underline">Buka Tautan</a>` : ''}
+          </p>
+          ${sub.note ? `<p class="text-xs text-[#0F3D3A]/65 dark:text-[#F5DABF]/65 italic">"${sub.note}"</p>` : ''}
+          <div class="pt-2 flex items-center gap-2">
+            <input id="grade-${task.id}-${sub.studentId}" type="number" min="0" max="100" value="${sub.grade || ''}" placeholder="Nilai (0-100)" class="w-32 px-3 py-1.5 text-xs rounded-xl" />
+            <button type="button" onclick="gradeSubmission('${task.id}', '${sub.studentId}')" class="px-4 py-1.5 rounded-full bg-[#6C151E] hover:bg-[#8A1C28] text-[#F5DABF] text-xs font-bold">
+              Simpan Nilai
+            </button>
+          </div>
+        </div>
+      `
+      )
+      .join('');
   }
 
-  container.innerHTML = allSubmissions
-    .map(
-      ({ task, sub }) => `
-      <div class="p-4 rounded-2xl border border-[#0F3D3A]/15 dark:border-[#F5DABF]/10 bg-[#FBF2E8] dark:bg-[#081D1B]/75 space-y-2">
-        <div class="flex items-center justify-between gap-2">
-          <div>
-            <span class="text-[11px] font-mono font-semibold text-[#6C151E] dark:text-[#E89B93]">${task.subject} • ${task.title}</span>
-            <h4 class="font-display font-bold text-sm text-[#0F3D3A] dark:text-[#F5DABF]">${sub.studentName} (${sub.studentClass})</h4>
+  // 3. Daftar Modul di Dashboard Guru
+  const modListEl = document.getElementById('teacher-modules-list');
+  if (modListEl) {
+    if (modulesList.length === 0) {
+      modListEl.innerHTML = `<p class="text-xs text-[#0F3D3A]/65 dark:text-[#F5DABF]/65">Belum ada modul yang diunggah.</p>`;
+    } else {
+      modListEl.innerHTML = modulesList
+        .map(
+          (m) => `
+          <div class="liquid-surface p-4 rounded-2xl flex items-center justify-between gap-3">
+            <div class="min-w-0">
+              <div class="flex flex-wrap items-center gap-2 mb-0.5">
+                <span class="text-[11px] font-mono font-semibold text-[#6C151E] dark:text-[#E89B93]">${m.subject}</span>
+                <span class="text-[11px] font-mono opacity-65">${m.targetClass} • ${m.createdAt}</span>
+              </div>
+              <h4 class="font-display font-bold text-sm text-[#0F3D3A] dark:text-[#F5DABF] truncate">${m.title}</h4>
+              <p class="text-[11px] text-[#0F3D3A]/70 dark:text-[#F5DABF]/70 truncate">${m.fileName || m.link || m.description}</p>
+            </div>
+            <button type="button" onclick="deleteModule('${m.id}')" class="px-3 py-1.5 rounded-full bg-[#6C151E] text-[#F5DABF] text-xs font-semibold shrink-0">
+              Hapus
+            </button>
           </div>
-          <span class="text-[11px] font-mono text-[#0F3D3A]/60 dark:text-[#F5DABF]/60">${sub.submittedAt}</span>
-        </div>
-        <p class="text-xs text-[#0F3D3A]/85 dark:text-[#F5DABF]/85">
-          Berkas: ${sub.fileUrl ? `<a href="${sub.fileUrl}" target="_blank" class="font-bold underline text-[#6C151E] dark:text-[#E89B93]">Unduh (${sub.fileName})</a>` : `<strong>${sub.fileName}</strong>`}
-          ${sub.link ? `• <a href="${sub.link}" target="_blank" class="text-[#6C151E] dark:text-[#E89B93] underline">Buka Tautan</a>` : ''}
-        </p>
-        ${sub.note ? `<p class="text-xs text-[#0F3D3A]/65 dark:text-[#F5DABF]/65 italic">"${sub.note}"</p>` : ''}
-        <div class="pt-2 flex items-center gap-2">
-          <input id="grade-${task.id}-${sub.studentId}" type="number" min="0" max="100" value="${sub.grade || ''}" placeholder="Nilai (0-100)" class="w-32 px-3 py-1.5 text-xs rounded-xl" />
-          <button type="button" onclick="gradeSubmission('${task.id}', '${sub.studentId}')" class="px-4 py-1.5 rounded-full bg-[#6C151E] hover:bg-[#8A1C28] text-[#F5DABF] text-xs font-bold">
-            Simpan Nilai
-          </button>
-        </div>
-      </div>
-    `
-    )
-    .join('');
+        `
+        )
+        .join('');
+    }
+  }
+
+  // 4. Rekap Presensi di Dashboard Guru
+  const attSummaryEl = document.getElementById('teacher-attendance-summary');
+  if (attSummaryEl) {
+    if (attendanceLogs.length === 0) {
+      attSummaryEl.innerHTML = `<p class="text-xs text-[#0F3D3A]/65 dark:text-[#F5DABF]/65">Belum ada presensi siswa yang masuk.</p>`;
+    } else {
+      attSummaryEl.innerHTML = attendanceLogs
+        .slice(0, 10)
+        .map(
+          (l) => `
+          <div class="liquid-surface px-4 py-2.5 rounded-xl flex items-center justify-between gap-2 text-xs">
+            <div class="truncate">
+              <strong class="font-display">${l.userName}</strong> <span class="opacity-70">(${l.userClass})</span> • <span class="opacity-80">${l.subject}</span>
+            </div>
+            <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+              l.status === 'Hadir' ? 'bg-[#0F3D3A] text-[#F5DABF] dark:bg-[#F5DABF] dark:text-[#0F3D3A]' : 'bg-[#6C151E] text-[#F5DABF]'
+            }">${l.status} • ${l.date}</span>
+          </div>
+        `
+        )
+        .join('');
+    }
+  }
 }
 
 // ==================== VIEW ADMIN: KONFIGURASI WEB & BERITA ====================
@@ -843,15 +1283,19 @@ function renderAdminView() {
   document.getElementById('cfg-contact-email').value = siteConfig.contactEmail;
   document.getElementById('cfg-announcement').value = siteConfig.announcement;
 
-  const totalSubmissions = tasks.reduce((acc, t) => acc + t.submissions.length, 0);
+  const totalSubmissions = tasks.reduce((acc, t) => acc + (t.submissions || []).length, 0);
   document.getElementById('admin-stats-box').innerHTML = `
-    <div class="flex justify-between py-2 border-b border-[#0F3D3A]/15 dark:border-[#F5DABF]/10">
+    <div class="flex justify-between py-2 border-b border-[#0F3D3A]/15 dark:border-[#F5DABF]/15">
       <span class="text-[#0F3D3A]/70 dark:text-[#F5DABF]/70">Total Berita Terbit</span>
       <span class="font-bold font-mono">${newsList.length} Artikel</span>
     </div>
-    <div class="flex justify-between py-2 border-b border-[#0F3D3A]/15 dark:border-[#F5DABF]/10">
+    <div class="flex justify-between py-2 border-b border-[#0F3D3A]/15 dark:border-[#F5DABF]/15">
       <span class="text-[#0F3D3A]/70 dark:text-[#F5DABF]/70">Total Tugas Aktif</span>
       <span class="font-bold font-mono">${tasks.length} Tugas</span>
+    </div>
+    <div class="flex justify-between py-2 border-b border-[#0F3D3A]/15 dark:border-[#F5DABF]/15">
+      <span class="text-[#0F3D3A]/70 dark:text-[#F5DABF]/70">Total Modul Ajar</span>
+      <span class="font-bold font-mono">${modulesList.length} Modul</span>
     </div>
     <div class="flex justify-between py-2">
       <span class="text-[#0F3D3A]/70 dark:text-[#F5DABF]/70">Jawaban Terkumpul</span>
@@ -875,12 +1319,12 @@ function renderAdminNewsList() {
   container.innerHTML = newsList
     .map(
       (item) => `
-      <div class="p-3.5 rounded-2xl border border-[#0F3D3A]/15 dark:border-[#F5DABF]/10 bg-[#FBF2E8] dark:bg-[#081D1B]/75 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div class="liquid-surface p-3.5 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div class="flex items-center gap-3 min-w-0">
           ${
             item.image
               ? `<img src="${item.image}" alt="" class="w-16 h-12 rounded-xl object-cover shrink-0 border border-[#0F3D3A]/15 dark:border-[#F5DABF]/15" />`
-              : `<div class="w-16 h-12 rounded-xl bg-[#F5DABF] dark:bg-[#0F3D3A] flex items-center justify-center text-[10px] shrink-0">No Foto</div>`
+              : `<div class="w-16 h-12 rounded-xl liquid-glass flex items-center justify-center text-[10px] shrink-0">No Foto</div>`
           }
           <div class="min-w-0">
             <div class="flex items-center gap-2 mb-0.5">
@@ -892,7 +1336,7 @@ function renderAdminNewsList() {
           </div>
         </div>
         <div class="flex items-center gap-2 shrink-0">
-          <button type="button" onclick="startEditNews('${item.id}')" class="px-3.5 py-1.5 rounded-full bg-[#F5DABF] text-[#0F3D3A] dark:bg-[#0F3D3A] dark:text-[#F5DABF] border border-[#0F3D3A]/20 dark:border-[#F5DABF]/20 text-xs font-semibold">
+          <button type="button" onclick="startEditNews('${item.id}')" class="liquid-glass-card px-3.5 py-1.5 rounded-full text-[#0F3D3A] dark:text-[#F5DABF] text-xs font-semibold">
             Edit
           </button>
           <button type="button" onclick="deleteNews('${item.id}')" class="px-3.5 py-1.5 rounded-full bg-[#6C151E] text-[#F5DABF] text-xs font-semibold">
@@ -1019,7 +1463,7 @@ async function renderAdminUsersList() {
   container.innerHTML = users
     .map(
       (u) => `
-      <div class="p-3 rounded-2xl border border-[#0F3D3A]/15 dark:border-[#F5DABF]/10 bg-[#FBF2E8] dark:bg-[#081D1B]/75 flex items-center justify-between gap-3">
+      <div class="liquid-surface p-3 rounded-2xl flex items-center justify-between gap-3">
         <div class="min-w-0">
           <div class="flex items-center gap-2">
             <span class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-[#6C151E] text-[#F5DABF]">${u.role}</span>
@@ -1048,6 +1492,7 @@ document.getElementById('admin-add-user-form')?.addEventListener('submit', async
     id: document.getElementById('user-id-input').value.trim(),
     name: document.getElementById('user-name-input').value.trim(),
     info: document.getElementById('user-info-input').value.trim(),
+    session: document.getElementById('user-session-input').value,
     pin: document.getElementById('user-pin-input').value.trim(),
   };
 
@@ -1075,18 +1520,18 @@ async function handleBulkImportUsers() {
   for (const line of lines) {
     const parts = line.split(/\t|;|,/).map((p) => p.trim());
     if (parts.length >= 3) {
-      let session = "";
-      let pin = "1234";
+      let session = '';
+      let pin = '1234';
 
       if (parts.length >= 5) {
-        session = (parts[3] || "").trim();
-        pin = (parts[4] || "").trim() || "1234";
-      } else if (parts[3] && parts[3].includes(":")) {
-        const colonIdx = parts[3].lastIndexOf(":");
+        session = (parts[3] || '').trim();
+        pin = (parts[4] || '').trim() || '1234';
+      } else if (parts[3] && parts[3].includes(':')) {
+        const colonIdx = parts[3].lastIndexOf(':');
         session = parts[3].slice(0, colonIdx).trim();
-        pin = parts[3].slice(colonIdx + 1).trim() || "1234";
+        pin = parts[3].slice(colonIdx + 1).trim() || '1234';
       } else {
-        pin = (parts[3] || "").trim() || "1234";
+        pin = (parts[3] || '').trim() || '1234';
       }
 
       parsedUsers.push({
@@ -1124,5 +1569,6 @@ async function deleteUser(userId) {
 }
 
 // ==================== INITIALIZE ====================
+initAttendanceDefaults();
 renderAuthUI();
 syncFromServer();
