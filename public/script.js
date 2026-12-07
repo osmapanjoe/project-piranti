@@ -93,10 +93,11 @@ async function syncFromServer() {
       modulesList = data.modules;
       saveLocalJson(KEY_MODULES, modulesList);
     }
-    if (Array.isArray(data.attendance) && data.attendance.length > 0) {
-      attendanceLogs = data.attendance;
-      saveLocalJson(KEY_ATTENDANCE, attendanceLogs);
-    }
+
+    if (Array.isArray(data.attendance)) {
+  attendanceLogs = data.attendance;
+  saveLocalJson(KEY_ATTENDANCE, attendanceLogs);
+  }
 
     if (!selectedTaskId && tasks.length > 0) {
       selectedTaskId = tasks[0].id;
@@ -907,46 +908,33 @@ function parseAttendanceRecord(log) {
 }
 
 async function loadStudentsForAttendance() {
+  attendanceStudentsCache = [];
   try {
     const res = await fetch('/api/users');
     if (res.ok) {
       const data = await res.json();
       if (Array.isArray(data.users) && data.users.length > 0) {
-        attendanceStudentsCache = data.users.filter((u) => u.role === 'siswa');
+        attendanceStudentsCache = data.users
+          .filter((u) => u.role === 'siswa')
+          .map(({ id, name, role, info, session }) => ({
+            id,
+            name,
+            role,
+            info,
+            session,
+          }));
       }
     }
   } catch (_) {
-    // Gunakan cache/fallback bila offline
-  }
-
-  if (attendanceStudentsCache.length === 0) {
-    const mapById = new Map();
-    attendanceLogs.forEach((l) => {
-      if (l.userRole === 'siswa' && l.userId && l.userName) {
-        mapById.set(l.userId, {
-          id: l.userId,
-          name: l.userName,
-          info: l.userClass || 'XII-1',
-          role: 'siswa',
-        });
-      }
-    });
-    attendanceStudentsCache = Array.from(mapById.values());
+    // Biarkan kosong jika gagal memuat data siswa dari database
   }
 }
 
 function getStudentsByClass(className) {
-  const list = attendanceStudentsCache.filter(
-    (s) => String(s.info || '').trim().toUpperCase() === String(className || '').trim().toUpperCase()
+  const target = String(className || '').trim().toUpperCase();
+  return attendanceStudentsCache.filter(
+    (s) => String(s.info || '').trim().toUpperCase() === target
   );
-  if (list.length > 0) return list;
-
-  // Fallback jika belum ada siswa terdaftar pada kelas tersebut di /api/users
-  return [
-    { id: `demo-${className}-1`, name: `Siswa 01 (${className})`, info: className, role: 'siswa' },
-    { id: `demo-${className}-2`, name: `Siswa 02 (${className})`, info: className, role: 'siswa' },
-    { id: `demo-${className}-3`, name: `Siswa 03 (${className})`, info: className, role: 'siswa' },
-  ];
 }
 
 function initAttendanceDefaults() {
@@ -1006,7 +994,11 @@ function renderAttendanceSessionRoster() {
   const selectedDate = document.getElementById('att-date')?.value || '';
   const selectedSession = getSelectedAttendanceSessionLabel();
 
-  // Cek apakah sudah ada data presensi tersimpan untuk kelas + tanggal + sesi ini
+  if (students.length === 0) {
+    rosterEl.innerHTML = `<p class="text-xs opacity-70">Belum ada akun siswa terdaftar untuk kelas <span class="font-semibold">${selectedClass}</span> di database.</p>`;
+    return;
+  }
+
   const existingMap = new Map();
   attendanceLogs.forEach((raw) => {
     const parsed = parseAttendanceRecord(raw);
@@ -1033,7 +1025,7 @@ function renderAttendanceSessionRoster() {
               <p class="font-display font-bold text-xs sm:text-sm text-[#0F3D3A] dark:text-[#F5DABF] truncate">
                 ${idx + 1}. ${stu.name}
               </p>
-              <p class="text-[11px] font-mono opacity-65">${stu.info} • ID: ${stu.id}</p>
+              <p class="text-[11px] font-mono opacity-65">${stu.info}${stu.session ? ` • ${stu.session}` : ''} • ID: ${stu.id}</p>
             </div>
             <select class="roster-status-select px-2.5 py-1.5 text-xs font-semibold rounded-xl shrink-0" onchange="syncRosterDraftFromDom()">
               <option value="Hadir" ${currentStatus === 'Hadir' ? 'selected' : ''}>Hadir</option>
