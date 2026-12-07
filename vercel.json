@@ -1,5 +1,10 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "api/**/*.js": {
+      "includeFiles": "public/**"
+    }
+  },
   "crons": [
     {
       "path": "/api/reminders/run",
