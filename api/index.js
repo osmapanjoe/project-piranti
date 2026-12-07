@@ -657,4 +657,11 @@ if (!isVercel) {
     console.log(`Server PirantiReka berjalan di http://localhost:${PORT}`);
   });
 }
-export default app;
+export default async function handler(req, res) {
+  try {
+    return app(req, res);
+  } catch (err) {
+    console.error("VERCEL_CRASH:", err);
+    res.status(500).send("<pre>CRASH:\n" + (err.stack || err.message || String(err)) + "</pre>");
+  }
+}
