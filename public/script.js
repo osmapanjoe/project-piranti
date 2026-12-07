@@ -978,7 +978,7 @@ function renderAttendanceSessionRoster() {
 
   if (!rosterEl) return;
 
-  const selectedClass = document.getElementById('att-class')?.value || 'XII-1';
+  const selectedClass = document.getElementById('att-class')?.value || '12-1';
   if (classLabelEl) classLabelEl.textContent = selectedClass;
 
   if (!isTeacher) {
