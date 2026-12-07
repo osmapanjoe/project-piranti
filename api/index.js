@@ -1,3 +1,4 @@
+import { EMBEDDED_INDEX_HTML, EMBEDDED_STYLE_CSS, EMBEDDED_SCRIPT_JS, EMBEDDED_LOGO_JPEG_BASE64 } from "./assets.js";
 import { fileURLToPath as __fileURLToPath } from 'url';
 import { dirname as __dirnameFn } from 'path';
 const __filename = __fileURLToPath(import.meta.url);
@@ -655,50 +656,29 @@ app.post("/api/attendance", async (req, res) => {
 
 
 
-function findPublicFile(relPath) {
-  const cleanRel = relPath.replace(/^\/+/, "");
-  const candidates = [
-    path.join(__dirname, "..", "public", cleanRel),
-    path.join(process.cwd(), "public", cleanRel),
-    path.join(__dirname, "public", cleanRel),
-  ];
-  for (const candidate of candidates) {
-    if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
-      return candidate;
-    }
-  }
-  return null;
-}
 
-function sendFrontendIndex(res) {
-  const indexPath = findPublicFile("index.html");
-  if (indexPath) {
-    res.type("html");
-    return res.sendFile(indexPath);
-  }
-  return res.status(404).send("index.html tidak ditemukan di folder public/");
-}
 
 app.get("/", (req, res) => {
-  return sendFrontendIndex(res);
+  if (EMBEDDED_INDEX_HTML) {
+    return res.status(200).type("html").send(EMBEDDED_INDEX_HTML);
+  }
+  return res.status(404).send("index.html kosong");
 });
 
 app.get("/style.css", (req, res) => {
-  const cssPath = findPublicFile("style.css");
-  if (cssPath) return res.type("css").sendFile(cssPath);
-  return res.status(404).send("style.css tidak ditemukan");
+  return res.status(200).type("css").send(EMBEDDED_STYLE_CSS);
 });
 
 app.get("/script.js", (req, res) => {
-  const jsPath = findPublicFile("script.js");
-  if (jsPath) return res.type("application/javascript").sendFile(jsPath);
-  return res.status(404).send("script.js tidak ditemukan");
+  return res.status(200).type("application/javascript").send(EMBEDDED_SCRIPT_JS);
 });
 
 app.get("/logo.jpeg", (req, res) => {
-  const imgPath = findPublicFile("logo.jpeg");
-  if (imgPath) return res.type("image/jpeg").sendFile(imgPath);
-  return res.status(404).send("logo.jpeg tidak ditemukan");
+  if (!EMBEDDED_LOGO_JPEG_BASE64) {
+    return res.status(404).send("logo.jpeg tidak ada");
+  }
+  const buf = Buffer.from(EMBEDDED_LOGO_JPEG_BASE64, "base64");
+  return res.status(200).type("image/jpeg").send(buf);
 });
 
 if (!isVercel) {
