@@ -5,6 +5,12 @@
       "includeFiles": "public/**"
     }
   },
+  "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": "/api/index"
+    }
+  ],
   "crons": [
     {
       "path": "/api/reminders/run",
