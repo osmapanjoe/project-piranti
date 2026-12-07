@@ -931,13 +931,12 @@ async function loadStudentsForAttendance() {
   populateAttendanceClassOptions();
 }
 
-
 function populateAttendanceClassOptions() {
   const selectEl = document.getElementById('att-class');
   if (!selectEl) return;
 
   const prevValue = selectEl.value || '12-1';
-  const classSet = new Set(["10-1","X-1","10-2","X-2","10-3","X-3","10-4","X-4","10-5","X-5","10-6","X-6","10-7","X-7","10-8","X-8","10-9","X-9","10-10","X-10","11-1","XI-1","11-2","XI-2","11-3","XI-3","11-4","XI-4","11-5","XI-5","11-6","XI-6","11-7","XI-7","11-8","XI-8","11-9","XI-9","12-1","XII-1","12-2","XII-2","12-3","XII-3","12-4","XII-4","12-5","XII-5","12-6","XII-6","12-7","XII-7","12-8","XII-8","12-9","XII-9"]);
+  const classSet = new Set(["X-1","X-2","X-3","X-4","X-5","X-6","X-7","X-8","X-9","X-10","XI-1","XI-2","XI-3","XI-4","XI-5","XI-6","XI-7","XI-8","XI-9","12-1","12-2","12-3","12-4","12-5","12-6","12-7","12-8","12-9"]);
 
   attendanceStudentsCache.forEach((u) => {
     const cls = String(u.info || '').trim();
@@ -952,9 +951,16 @@ function populateAttendanceClassOptions() {
     a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
   );
 
-  selectEl.innerHTML = sortedClasses
-    .map((cls) => `<option value="${cls.replace(/"/g, '&quot;')}">${cls}</option>`)
-    .join('');
+  const existingValues = Array.from(selectEl.options).map((opt) => opt.value);
+  const isSameOptions =
+    existingValues.length === sortedClasses.length &&
+    existingValues.every((val, idx) => val === sortedClasses[idx]);
+
+  if (!isSameOptions) {
+    selectEl.innerHTML = sortedClasses
+      .map((cls) => `<option value="${cls.replace(/"/g, '&quot;')}">${cls}</option>`)
+      .join('');
+  }
 
   if (sortedClasses.includes(prevValue)) {
     selectEl.value = prevValue;
@@ -970,11 +976,17 @@ function getStudentsByClass(className) {
   );
 }
 
+function canAccessAttendance() {
+  const role = String(currentUser?.role || '').trim().toLowerCase();
+  return role === 'guru' || role === 'admin';
+}
+
 function initAttendanceDefaults() {
   const dateInput = document.getElementById('att-date');
   if (dateInput && !dateInput.value) {
     dateInput.value = new Date().toISOString().split('T')[0];
   }
+  populateAttendanceClassOptions();
   toggleCustomSessionInput();
 }
 
@@ -994,6 +1006,7 @@ function syncRosterDraftFromDom() {
 }
 
 function markAllAttendanceHadir() {
+  if (!canAccessAttendance()) return;
   const selectEls = document.querySelectorAll('#att-student-roster .roster-status-select');
   selectEls.forEach((sel) => {
     sel.value = 'Hadir';
@@ -1003,7 +1016,7 @@ function markAllAttendanceHadir() {
 }
 
 function renderAttendanceSessionRoster() {
-  const isTeacher = currentUser?.role === 'guru' || currentUser?.role === 'admin';
+  const isTeacher = canAccessAttendance();
   const formEl = document.getElementById('teacher-attendance-session-form');
   const noticeEl = document.getElementById('att-non-teacher-notice');
   const rosterEl = document.getElementById('att-student-roster');
@@ -1075,6 +1088,10 @@ function renderAttendanceSessionRoster() {
 }
 
 document.getElementById('teacher-attendance-session-form')?.addEventListener('submit', async (e) => {
+  if (!canAccessAttendance()) {
+    showToast('Akses ditolak: fitur presensi khusus Guru dan Admin.');
+    return;
+  }
   e.preventDefault();
   if (!currentUser || (currentUser.role !== 'guru' && currentUser.role !== 'admin')) {
     showToast('Hanya akun guru yang dapat menginput presensi per sesi.');
