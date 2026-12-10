@@ -1,3 +1,12 @@
+function escapeHtml(val) {
+  return String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 const KEY_USER = 'pirantireka_session_user';
 const KEY_MODULES = 'pirantireka_modules_v1';
 const KEY_ATTENDANCE = 'pirantireka_attendance_v1';
@@ -1801,15 +1810,14 @@ async function renderAdminUsersList() {
       <div class="liquid-surface p-3 rounded-2xl flex items-center justify-between gap-3">
         <div class="min-w-0">
           <div class="flex items-center gap-2">
-            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-[#6C151E] text-[#F5DABF]">${u.role}</span>
-            <span class="text-xs font-mono font-bold text-[#0F3D3A] dark:text-[#F5DABF]">${u.id}</span>
-            <span class="text-[11px] font-mono text-[#0F3D3A]/60 dark:text-[#F5DABF]/60">• PIN: ${u.pin}</span>
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-[#6C151E] text-[#F5DABF]">${escapeHtml(u.role)}</span>
+            <span class="text-xs font-mono font-bold text-[#0F3D3A] dark:text-[#F5DABF]">${escapeHtml(u.id)}</span>
           </div>
-          <p class="font-display font-bold text-sm text-[#0F3D3A] dark:text-[#F5DABF] truncate mt-0.5">${u.name} <span class="font-normal text-xs opacity-75">(${u.info})</span></p>
+          <p class="font-display font-bold text-sm text-[#0F3D3A] dark:text-[#F5DABF] truncate mt-0.5">${escapeHtml(u.name)} <span class="font-normal text-xs opacity-75">(${escapeHtml(u.info)})</span></p>
         </div>
         ${
           u.id !== 'ADM-TKJ'
-            ? `<button type="button" onclick="deleteUser('${u.id}')" class="px-3 py-1 rounded-full bg-[#6C151E] text-[#F5DABF] text-xs font-semibold shrink-0">Hapus</button>`
+            ? `<button type="button" onclick="deleteUser('${escapeHtml(u.id)}')" class="px-3 py-1 rounded-full bg-[#6C151E] text-[#F5DABF] text-xs font-semibold shrink-0">Hapus</button>`
             : `<span class="text-[11px] font-mono opacity-60 shrink-0">Utama</span>`
         }
       </div>
