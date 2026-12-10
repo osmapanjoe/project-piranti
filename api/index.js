@@ -246,7 +246,7 @@ app.get('/api/users', async (req, res) => {
   try {
     const db = await getDb();
     const result = await db.execute(
-      'SELECT id, name, role, info, session, pin FROM users ORDER BY role ASC, session ASC, info ASC, name ASC'
+      'SELECT id, name, role, info, session FROM users ORDER BY role ASC, session ASC, info ASC, name ASC'
     );
     res.json({ users: result.rows });
   } catch (err) {
@@ -616,6 +616,19 @@ app.get("/api/attendance", async (req, res) => {
 
 app.post("/api/attendance", async (req, res) => {
   try {
+    const actorRole = String(
+      req.body?.actorRole || req.body?.role || req.headers["x-user-role"] || ""
+    )
+      .trim()
+      .toLowerCase();
+
+    if (actorRole !== "guru" && actorRole !== "admin") {
+      return res.status(403).json({
+        success: false,
+        message: "Akses ditolak: fitur presensi khusus Guru dan Admin.",
+      });
+    }
+
     const db = await getDb();
     const defaultTimeStr =
       new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }) + " WIB";

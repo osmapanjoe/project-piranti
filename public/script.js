@@ -1145,11 +1145,20 @@ document.getElementById('teacher-attendance-session-form')?.addEventListener('su
   });
 
   try {
-    await fetch('/api/attendance', {
+    const res = await fetch('/api/attendance', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ records }),
+      body: JSON.stringify({
+        actorRole: currentUser?.role || '',
+        actorId: currentUser?.id || '',
+        records,
+      }),
     });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      showToast(errData.message || 'Gagal menyimpan presensi ke server.');
+      return;
+    }
   } catch (_) {
     // Fallback penyimpanan lokal bila koneksi terganggu
   }
