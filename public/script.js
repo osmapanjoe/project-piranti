@@ -843,7 +843,7 @@ async function handleStudentSubmit(e, taskId) {
 async function cancelStudentSubmission(taskId) {
   if (currentUser?.role !== 'siswa') return;
   try {
-    await fetch(`/api/tasks/${taskId}/submit/${currentUser.id}`, { method: 'DELETE' });
+    await fetch(`/api/tasks/${taskId}/submit/${currentUser.id}`, { method: 'tasks', headers: { 'x-user-role': currentUser?.role || '', 'x-user-id': currentUser?.id || '' } });
     await syncFromServer();
   } catch (_) {
     tasks = tasks.map((t) =>
@@ -1380,7 +1380,7 @@ document.getElementById('teacher-upload-module-form')?.addEventListener('submit'
     const fd = new FormData();
     Object.entries(newModule).forEach(([k, v]) => fd.append(k, v));
     if (fileObj) fd.append('moduleFile', fileObj);
-    await fetch('/api/modules', { method: 'POST', body: fd });
+    await fetch('/api/modules', { method: 'POST', headers: { 'x-user-role': currentUser?.role || '', 'x-user-id': currentUser?.id || '' }, body: fd });
   } catch (_) {
     // Simpan ke lokal jika endpoint belum tersedia
   }
@@ -1432,7 +1432,7 @@ async function handleBulkImportTasks() {
     await fetch('/api/tasks/bulk', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ tasks: parsedTasks }),
+      body: JSON.stringify({ tasks: parsedTasks, actorRole: currentUser?.role || '', actorId: currentUser?.id || '' }),
     });
     await syncFromServer();
   } catch (_) {
@@ -1459,7 +1459,7 @@ async function deleteTask(taskId) {
   }
 
   try {
-    await fetch(`/api/tasks/${taskId}`, { method: 'DELETE' });
+    await fetch(`/api/tasks/${taskId}`, { method: 'tasks', headers: { 'x-user-role': currentUser?.role || '', 'x-user-id': currentUser?.id || '' } });
     await syncFromServer();
   } catch (_) {
     tasks = tasks.filter((t) => t.id !== taskId);
@@ -1725,10 +1725,10 @@ document.getElementById('admin-news-form').addEventListener('submit', async (e) 
   }
 
   if (editId) {
-    await fetch(`/api/news/${editId}`, { method: 'PUT', body: formData });
+    await fetch(`/api/news/${editId}`, { method: 'PUT', headers: { 'x-user-role': currentUser?.role || '', 'x-user-id': currentUser?.id || '' }, body: formData });
     showToast('Berita berhasil diperbarui!');
   } else {
-    await fetch('/api/news', { method: 'POST', body: formData });
+    await fetch('/api/news', { method: 'POST', headers: { 'x-user-role': currentUser?.role || '', 'x-user-id': currentUser?.id || '' }, body: formData });
     showToast('Berita baru berhasil dipublikasikan!');
   }
 
@@ -1766,7 +1766,7 @@ function cancelEditNews() {
 
 async function deleteNews(newsId) {
   if (currentUser?.role !== 'admin') return;
-  await fetch(`/api/news/${newsId}`, { method: 'DELETE' });
+  await fetch(`/api/news/${newsId}`, { method: 'news', headers: { 'x-user-role': currentUser?.role || '', 'x-user-id': currentUser?.id || '' } });
   if (document.getElementById('news-edit-id').value === newsId) cancelEditNews();
   await syncFromServer();
   showToast('Berita berhasil dihapus.');
@@ -1786,7 +1786,7 @@ document.getElementById('admin-config-form').addEventListener('submit', async (e
   await fetch('/api/config', {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
+    body: JSON.stringify({ ...payload, actorRole: currentUser?.role || '', actorId: currentUser?.id || '' }),
   });
 
   await syncFromServer();
@@ -1851,7 +1851,7 @@ document.getElementById('admin-add-user-form')?.addEventListener('submit', async
   await fetch('/api/users', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
+    body: JSON.stringify({ ...payload, actorRole: currentUser?.role || '', actorId: currentUser?.id || '' }),
   });
 
   e.target.reset();
@@ -1905,7 +1905,7 @@ async function handleBulkImportUsers() {
   await fetch('/api/users/bulk', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ users: parsedUsers }),
+    body: JSON.stringify({ users: parsedUsers, actorRole: currentUser?.role || '', actorId: currentUser?.id || '' }),
   });
 
   document.getElementById('bulk-users-input').value = '';
@@ -1915,7 +1915,7 @@ async function handleBulkImportUsers() {
 
 async function deleteUser(userId) {
   if (currentUser?.role !== 'admin') return;
-  await fetch(`/api/users/${userId}`, { method: 'DELETE' });
+  await fetch(`/api/users/${userId}`, { method: 'users', headers: { 'x-user-role': currentUser?.role || '', 'x-user-id': currentUser?.id || '' } });
   renderAdminUsersList();
   showToast('Akun pengguna dihapus.');
 }

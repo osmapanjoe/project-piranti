@@ -254,7 +254,29 @@ app.get('/api/users', async (req, res) => {
   }
 });
 
-app.post('/api/users', async (req, res) => {
+function getActorRole(req) {
+  return String(
+    req.body?.actorRole || req.body?.role || req.headers["x-user-role"] || ""
+  )
+    .trim()
+    .toLowerCase();
+}
+
+function requireRole(allowedRoles, message) {
+  const allowed = new Set(allowedRoles.map((r) => String(r).toLowerCase()));
+  return (req, res, next) => {
+    const role = getActorRole(req);
+    if (!allowed.has(role)) {
+      return res.status(403).json({
+        success: false,
+        message,
+      });
+    }
+    return next();
+  };
+}
+
+app.post('/api/users', requireRole(['admin'], 'Akses ditolak: kelola akun khusus Admin.'), async (req, res) => {
   try {
     const db = await getDb();
     const { id, name, role, info, session, pin } = req.body;
@@ -278,7 +300,7 @@ app.post('/api/users', async (req, res) => {
   }
 });
 
-app.post('/api/users/bulk', async (req, res) => {
+app.post('/api/users/bulk', requireRole(['admin'], 'Akses ditolak: impor akun khusus Admin.'), async (req, res) => {
   try {
     const db = await getDb();
     const { users } = req.body;
@@ -303,7 +325,7 @@ app.post('/api/users/bulk', async (req, res) => {
   }
 });
 
-app.delete('/api/users/:id', async (req, res) => {
+app.delete('/api/users/:id', requireRole(['admin'], 'Akses ditolak: hapus akun khusus Admin.'), async (req, res) => {
   try {
     const db = await getDb();
     if (req.params.id === 'ADM-TKJ') {
@@ -342,7 +364,7 @@ app.get('/api/bootstrap', async (req, res) => {
   }
 });
 
-app.put('/api/config', async (req, res) => {
+app.put('/api/config', requireRole(['admin'], 'Akses ditolak: ubah konfigurasi khusus Admin.'), async (req, res) => {
   try {
     const db = await getDb();
     const { portalName, schoolName, contactEmail, announcement } = req.body;
@@ -356,7 +378,7 @@ app.put('/api/config', async (req, res) => {
   }
 });
 
-app.post('/api/news', upload.single('photo'), async (req, res) => {
+app.post('/api/news', requireRole(['guru', 'admin'], 'Akses ditolak: kelola berita khusus Guru dan Admin.'), upload.single('photo'), async (req, res) => {
   try {
     const db = await getDb();
     const { category, title, author, photoUrl, content } = req.body;
@@ -379,7 +401,7 @@ app.post('/api/news', upload.single('photo'), async (req, res) => {
   }
 });
 
-app.put('/api/news/:id', upload.single('photo'), async (req, res) => {
+app.put('/api/news/:id', requireRole(['guru', 'admin'], 'Akses ditolak: kelola berita khusus Guru dan Admin.'), upload.single('photo'), async (req, res) => {
   try {
     const db = await getDb();
     const { id } = req.params;
@@ -401,7 +423,7 @@ app.put('/api/news/:id', upload.single('photo'), async (req, res) => {
   }
 });
 
-app.delete('/api/news/:id', async (req, res) => {
+app.delete('/api/news/:id', requireRole(['guru', 'admin'], 'Akses ditolak: kelola berita khusus Guru dan Admin.'), async (req, res) => {
   try {
     const db = await getDb();
     await db.execute({ sql: 'DELETE FROM news WHERE id = ?', args: [req.params.id] });
@@ -411,7 +433,7 @@ app.delete('/api/news/:id', async (req, res) => {
   }
 });
 
-app.post('/api/tasks', async (req, res) => {
+app.post('/api/tasks', requireRole(['guru', 'admin'], 'Akses ditolak: kelola tugas khusus Guru dan Admin.'), async (req, res) => {
   try {
     const db = await getDb();
     const { subject, title, targetClass, deadline, description } = req.body;
@@ -427,7 +449,7 @@ app.post('/api/tasks', async (req, res) => {
   }
 });
 
-app.post('/api/tasks/bulk', async (req, res) => {
+app.post('/api/tasks/bulk', requireRole(['guru', 'admin'], 'Akses ditolak: kelola tugas khusus Guru dan Admin.'), async (req, res) => {
   try {
     const db = await getDb();
     const { tasks: taskList } = req.body;
@@ -455,7 +477,7 @@ app.post('/api/tasks/bulk', async (req, res) => {
   }
 });
 
-app.delete('/api/tasks/:id', async (req, res) => {
+app.delete('/api/tasks/:id', requireRole(['guru', 'admin'], 'Akses ditolak: kelola tugas khusus Guru dan Admin.'), async (req, res) => {
   try {
     const db = await getDb();
     const { id } = req.params;
@@ -506,7 +528,7 @@ app.post('/api/tasks/:taskId/submit', upload.single('taskFile'), async (req, res
   }
 });
 
-app.delete('/api/tasks/:taskId/submit/:studentId', async (req, res) => {
+app.delete('/api/tasks/:taskId/submit/:studentId', requireRole(['guru', 'admin'], 'Akses ditolak: hapus pengumpulan tugas khusus Guru dan Admin.'), async (req, res) => {
   try {
     const db = await getDb();
     const { taskId, studentId } = req.params;
@@ -520,7 +542,7 @@ app.delete('/api/tasks/:taskId/submit/:studentId', async (req, res) => {
   }
 });
 
-app.put('/api/tasks/:taskId/grade/:studentId', async (req, res) => {
+app.put('/api/tasks/:taskId/grade/:studentId', requireRole(['guru', 'admin'], 'Akses ditolak: beri nilai tugas khusus Guru dan Admin.'), async (req, res) => {
   try {
     const db = await getDb();
     const { taskId, studentId } = req.params;
@@ -536,7 +558,7 @@ app.put('/api/tasks/:taskId/grade/:studentId', async (req, res) => {
 });
 
 // ==================== ENDPOINT MODUL & PRESENSI ====================
-app.post("/api/modules", upload.single("moduleFile"), async (req, res) => {
+app.post("/api/modules", requireRole(["guru", "admin"], "Akses ditolak: kelola modul khusus Guru dan Admin."), upload.single("moduleFile"), async (req, res) => {
   try {
     const db = await getDb();
     const {
@@ -591,7 +613,7 @@ app.post("/api/modules", upload.single("moduleFile"), async (req, res) => {
   }
 });
 
-app.delete("/api/modules/:id", async (req, res) => {
+app.delete("/api/modules/:id", requireRole(["guru", "admin"], "Akses ditolak: kelola modul khusus Guru dan Admin."), async (req, res) => {
   try {
     const db = await getDb();
     await db.execute({
@@ -614,21 +636,8 @@ app.get("/api/attendance", async (req, res) => {
   }
 });
 
-app.post("/api/attendance", async (req, res) => {
+app.post("/api/attendance", requireRole(["guru", "admin"], "Akses ditolak: fitur presensi khusus Guru dan Admin."), async (req, res) => {
   try {
-    const actorRole = String(
-      req.body?.actorRole || req.body?.role || req.headers["x-user-role"] || ""
-    )
-      .trim()
-      .toLowerCase();
-
-    if (actorRole !== "guru" && actorRole !== "admin") {
-      return res.status(403).json({
-        success: false,
-        message: "Akses ditolak: fitur presensi khusus Guru dan Admin.",
-      });
-    }
-
     const db = await getDb();
     const defaultTimeStr =
       new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }) + " WIB";
