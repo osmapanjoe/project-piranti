@@ -1,0 +1,54 @@
+globalThis.__BUILD_MANIFEST = {
+  "pages": {
+    "/_app": []
+  },
+  "devFiles": [],
+  "polyfillFiles": [
+    "static/chunks/0cz1d0mv5g_q7.js"
+  ],
+  "lowPriorityFiles": [
+    "static/GjtNfQ9xJ1exqnNylqRh1/_buildManifest.js",
+    "static/GjtNfQ9xJ1exqnNylqRh1/_ssgManifest.js",
+    "static/GjtNfQ9xJ1exqnNylqRh1/_clientMiddlewareManifest.js"
+  ],
+  "rootMainFiles": [
+    "static/chunks/0uyl-6artxdov.js",
+    "static/chunks/0rv3z29efv-iz.js",
+    "static/chunks/3l6_9zknbrs9d.js",
+    "static/chunks/turbopack-27u243h3tbor7.js"
+  ],
+  "rootMainFilesTree": {},
+  "pagesChunkGroupBootstrapParams": {
+    "/page": {
+      "otherChunks": [
+        "static/chunks/0uyl-6artxdov.js",
+        "static/chunks/0rv3z29efv-iz.js",
+        "static/chunks/3l6_9zknbrs9d.js"
+      ],
+      "runtimeModuleIds": [
+        94553
+      ]
+    },
+    "/_not-found/page": {
+      "otherChunks": [
+        "static/chunks/0uyl-6artxdov.js",
+        "static/chunks/0rv3z29efv-iz.js",
+        "static/chunks/3l6_9zknbrs9d.js"
+      ],
+      "runtimeModuleIds": [
+        94553
+      ]
+    },
+    "/_global-error/page": {
+      "otherChunks": [
+        "static/chunks/0uyl-6artxdov.js",
+        "static/chunks/0rv3z29efv-iz.js",
+        "static/chunks/3l6_9zknbrs9d.js"
+      ],
+      "runtimeModuleIds": [
+        94553
+      ]
+    }
+  },
+  "chunkLoadingGlobal": "TURBOPACK"
+};

@@ -1,0 +1,13 @@
+{
+  "/_global-error/page": "/_global-error",
+  "/_not-found/page": "/_not-found",
+  "/api/attendance/route": "/api/attendance",
+  "/api/config/route": "/api/config",
+  "/api/health/route": "/api/health",
+  "/api/login/route": "/api/login",
+  "/api/news/route": "/api/news",
+  "/api/tasks/route": "/api/tasks",
+  "/api/users/[id]/route": "/api/users/[id]",
+  "/api/users/route": "/api/users",
+  "/page": "/"
+}
