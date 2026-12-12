@@ -1,6 +1,10 @@
 import "./globals.css";
 
 export const metadata = {
+  icons: {
+    icon: "/icon.jpeg",
+    apple: "/icon.jpeg",
+  },
   title: "PirantiReka — Portal TKJ MAN 8 Jombang",
   description: "Portal praktikum, tugas, presensi, dan berita Teknik Komputer dan Jaringan MAN 8 Jombang",
 };
