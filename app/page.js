@@ -868,7 +868,7 @@ export default function HomePage() {
                     value={deadline}
                     onChange={(e) => setDeadline(e.target.value)}
                     required
-                    className="px-4 py-2.5 rounded-xl text-sm"
+                    className="w-full max-w-xs px-3.5 py-2.5 rounded-xl text-sm"
                   />
                   <textarea
                     placeholder="Deskripsi / instruksi tugas"
