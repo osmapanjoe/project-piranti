@@ -3,12 +3,14 @@
 import { useEffect, useMemo, useState } from "react";
 
 const SESSION_OPTIONS = [
-  "Kelas 10 Sesi 1",
-  "Kelas 10 Sesi 2",
-  "Kelas 11 Sesi 1",
-  "Kelas 11 Sesi 2",
-  "Kelas 12 Sesi 1",
-  "Kelas 12 Sesi 2",
+  "Kelas 10 Sesi 1 (X-1, X-2)",
+  "Kelas 10 Sesi 2 (X-3 - X-6)",
+  "Kelas 10 Sesi 3 (X-7 - X-10)",
+  "Kelas 11 Sesi 1 (XI-1, XI-2)",
+  "Kelas 11 Sesi 2 (XI-3 - XI-6)",
+  "Kelas 11 Sesi 3 (XI-7 - XI-9)",
+  "Kelas 12 Sesi 1 (XII-1 - XII-4)",
+  "Kelas 12 Sesi 2 (XII-5 - XII-9)",
   "Semua Kelas",
 ];
 
