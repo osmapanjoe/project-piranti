@@ -2,6 +2,16 @@
 
 import { useEffect, useMemo, useState } from "react";
 
+const SESSION_OPTIONS = [
+  "Kelas 10 Sesi 1",
+  "Kelas 10 Sesi 2",
+  "Kelas 11 Sesi 1",
+  "Kelas 11 Sesi 2",
+  "Kelas 12 Sesi 1",
+  "Kelas 12 Sesi 2",
+  "Semua Kelas",
+];
+
 export default function HomePage() {
   const [view, setView] = useState("home");
   const [darkMode, setDarkMode] = useState(true);
@@ -823,14 +833,34 @@ export default function HomePage() {
                     required
                     className="px-4 py-2.5 rounded-xl text-sm"
                   />
-                  <input
-                    type="text"
-                    placeholder="Target Kelas (cth: XII-1 atau Semua Kelas)"
-                    value={targetClass}
-                    onChange={(e) => setTargetClass(e.target.value)}
-                    required
-                    className="px-4 py-2.5 rounded-xl text-sm"
-                  />
+                  <div className="space-y-1.5">
+                    <input
+                      type="text"
+                      list="session-class-list"
+                      placeholder="Target Kelas / Sesi (cth: Kelas 10 Sesi 1)"
+                      value={targetClass}
+                      onChange={(e) => setTargetClass(e.target.value)}
+                      required
+                      className="w-full px-4 py-2.5 rounded-xl text-sm"
+                    />
+                    <datalist id="session-class-list">
+                      {SESSION_OPTIONS.map((opt) => (
+                        <option key={opt} value={opt} />
+                      ))}
+                    </datalist>
+                    <div className="flex flex-wrap gap-1.5">
+                      {SESSION_OPTIONS.map((opt) => (
+                        <button
+                          key={opt}
+                          type="button"
+                          onClick={() => setTargetClass(opt)}
+                          className="px-2.5 py-1 rounded-lg text-[11px] liquid-surface hover:bg-white/15"
+                        >
+                          {opt}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                   <input
                     type="date"
                     value={deadline}
