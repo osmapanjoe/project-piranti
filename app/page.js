@@ -1027,7 +1027,7 @@ export default function HomePage() {
               )}
             </div>
 
-            {isStaff && (
+            {isAdmin && (
               <div className="liquid-glass rounded-3xl p-6 sm:p-8 space-y-4">
                 <h2 className="font-display font-bold text-lg">Terbitkan Berita Baru (Guru / Admin)</h2>
                 <form onSubmit={handleCreateNews} className="grid sm:grid-cols-2 gap-4">

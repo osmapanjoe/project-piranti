@@ -13,7 +13,7 @@ export async function GET() {
 }
 
 export async function POST(req) {
-  const auth = enforceRole(req, ["guru", "admin"], "Akses ditolak: kelola berita khusus Guru dan Admin.");
+  const auth = enforceRole(req, ["admin"], "Akses ditolak: kelola berita khusus Admin.");
   if (!auth.ok) return NextResponse.json(auth.body, { status: auth.status });
 
   try {
